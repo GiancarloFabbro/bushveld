@@ -1,0 +1,351 @@
+/* Bushveld — game state, turn flow, market and bots. Pure logic (no DOM). */
+(function (root) {
+  'use strict';
+  const SV = root.SV || require('./core.js');
+  const { nextRand, shuffle, ANIMAL_KEYS, HAB_KEYS, key, parseKey, neighborKeys, edgeHabitat, isReserve,
+    buildBox, startClusters, scoreBoard, DIRS } = SV;
+
+  const TURNS = 20;
+  const PLAYER_COLORS = ['#e8642c', '#2f9e8f', '#7b5cd6', '#d1405b'];
+
+  function createGame(opts) {
+    const seed = (opts.seed != null ? opts.seed : Math.floor(Math.random() * 2147483647)) >>> 0;
+    const g = {
+      version: 2, seed, rs: seed, cards: Object.assign({}, opts.cards),
+      players: [], tileBag: [], tokenBag: [], market: [], current: 0,
+      turnsPerPlayer: opts.turns || TURNS, phase: 'choose', ts: null, log: [], finished: false,
+      firstSeen: {}, events: [], claims: {},
+    };
+    const n = opts.players.length;
+    g.tileBag = shuffle(buildBox(), g).slice(0, n * g.turnsPerPlayer + 3);
+    ANIMAL_KEYS.forEach((a) => { for (let i = 0; i < 20; i++) g.tokenBag.push(a); });
+    shuffle(g.tokenBag, g);
+    g.seasons = shuffle(HAB_KEYS.slice(), g).slice(0, 4).sort((a, b) => SV.SEASON_ORDER.indexOf(a) - SV.SEASON_ORDER.indexOf(b));
+    g.sightings = SV.chooseSightings(g);
+    g.sightings.forEach((k) => (g.claims[k] = []));
+    const clusters = shuffle(startClusters(), g);
+    g.players = opts.players.map((p, i) => {
+      const board = {};
+      clusters[i].forEach((c) => (board[key(c.q, c.r)] = Object.assign({}, c.tile, { token: null })));
+      return { name: p.name || 'Player ' + (i + 1), type: p.type || 'human', level: p.level || 'normal',
+        color: PLAYER_COLORS[i % 4], board, badges: 0, turns: 0, seasonPts: [] };
+    });
+    for (let i = 0; i < 4; i++) g.market.push({ tile: g.tileBag.pop(), token: g.tokenBag.pop() });
+    resolveAutoOverpop(g);
+    startTurn(g);
+    return g;
+  }
+
+  // ---------------------------------------------------------------- Market helpers
+  function drawToken(g) {
+    if (!g.tokenBag.length) return null;
+    return g.tokenBag.pop();
+  }
+  function returnTokens(g, list) {
+    list.forEach((t) => t && g.tokenBag.push(t));
+    shuffle(g.tokenBag, g);
+  }
+  /** Replace tokens at given market indices. Old ones are set aside until the new ones are drawn. */
+  function replaceTokens(g, idxs) {
+    const old = idxs.map((i) => g.market[i].token);
+    idxs.forEach((i) => (g.market[i].token = drawToken(g)));
+    returnTokens(g, old);
+  }
+  function marketCounts(g) {
+    const c = {};
+    g.market.forEach((m) => { if (m.token) c[m.token] = (c[m.token] || 0) + 1; });
+    return c;
+  }
+  /** If all four tokens match, they're replaced automatically (repeat as needed). */
+  function resolveAutoOverpop(g) {
+    let guard = 0, happened = 0;
+    while (guard++ < 30) {
+      const c = marketCounts(g);
+      const full = Object.keys(c).find((a) => c[a] === 4);
+      if (!full) break;
+      replaceTokens(g, [0, 1, 2, 3]);
+      happened++;
+    }
+    if (happened) g.log.push({ type: 'auto-wipe', count: happened });
+    return happened;
+  }
+  /** Returns animal key when exactly three market tokens match and the free wipe is still available. */
+  function overpopAnimal(g) {
+    if (g.phase !== 'choose' || g.ts.overpopUsed) return null;
+    const c = marketCounts(g);
+    return Object.keys(c).find((a) => c[a] === 3) || null;
+  }
+  function doOverpopWipe(g) {
+    const a = overpopAnimal(g);
+    if (!a) return false;
+    replaceTokens(g, g.market.map((m, i) => (m.token === a ? i : -1)).filter((i) => i >= 0));
+    g.ts.overpopUsed = true;
+    resolveAutoOverpop(g);
+    g.ts.snapshot = snapshot(g);
+    return true;
+  }
+  function badgeCull(g, idxs) {
+    const p = g.players[g.current];
+    if (g.phase !== 'choose' || p.badges < 1 || !idxs.length) return false;
+    p.badges--;
+    replaceTokens(g, idxs);
+    resolveAutoOverpop(g);
+    g.ts.snapshot = snapshot(g);
+    return true;
+  }
+
+  /** Ranger badge: move one of your animals to another empty tile that accepts it (no badge from the new tile). */
+  function relocateSpots(board, from) {
+    const a = board[from] && board[from].token;
+    return a ? tokenSpots(board, a) : [];
+  }
+  function relocate(g, from, to) {
+    const p = g.players[g.current];
+    if (g.phase !== 'choose' || p.badges < 1) return false;
+    if (!relocateSpots(p.board, from).includes(to)) return false;
+    p.badges--;
+    p.board[to] = Object.assign({}, p.board[to], { token: p.board[from].token });
+    p.board[from] = Object.assign({}, p.board[from], { token: null });
+    g.log.push({ type: 'relocate', player: g.current, from, to });
+    return true;
+  }
+
+  // ---------------------------------------------------------------- Turn flow
+  function snapshot(g) {
+    const s = Object.assign({}, g); delete s.ts;
+    return JSON.stringify(s);
+  }
+  function startTurn(g) {
+    g.phase = 'choose';
+    g.ts = { overpopUsed: false, tile: null, token: null, tileIdx: -1, tokenIdx: -1, placedKey: null, badgePick: false };
+    g.ts.snapshot = snapshot(g);
+  }
+  /** Restore the state from the start of this turn (or the last random reveal). */
+  function restartTurn(g) {
+    const ts = g.ts;
+    const s = JSON.parse(ts.snapshot);
+    Object.keys(g).forEach((k) => delete g[k]);
+    Object.assign(g, s);
+    g.phase = 'choose';
+    g.ts = { overpopUsed: ts.overpopUsed, tile: null, token: null, tileIdx: -1, tokenIdx: -1, placedKey: null, badgePick: false, snapshot: ts.snapshot };
+  }
+  function choose(g, tileIdx, tokenIdx) {
+    if (g.phase !== 'choose') return false;
+    const p = g.players[g.current];
+    if (tokenIdx == null) tokenIdx = tileIdx;
+    const mt = g.market[tileIdx], mk = g.market[tokenIdx];
+    if (!mt || !mt.tile || !mk) return false;
+    const badgePick = tileIdx !== tokenIdx;
+    if (badgePick && p.badges < 1) return false;
+    if (badgePick) p.badges--;
+    Object.assign(g.ts, { tile: mt.tile, token: mk.token, tileIdx, tokenIdx, badgePick });
+    mt.tile = null; mk.token = null;
+    g.phase = 'tile';
+    return true;
+  }
+  function openSpots(board) {
+    const out = new Set();
+    for (const k in board) for (const n of neighborKeys(k)) if (!board[n]) out.add(n);
+    return Array.from(out);
+  }
+  function tokenSpots(board, animal) {
+    if (!animal) return [];
+    return Object.keys(board).filter((k) => !board[k].token && board[k].animals.includes(animal));
+  }
+  function placeTile(g, k, rot) {
+    if (g.phase !== 'tile') return false;
+    const p = g.players[g.current];
+    if (p.board[k] || !neighborKeys(k).some((n) => p.board[n])) return false;
+    p.board[k] = Object.assign({}, g.ts.tile, { rot: isReserve(g.ts.tile) ? 0 : ((rot % 6) + 6) % 6, token: null });
+    g.ts.placedKey = k;
+    g.phase = 'token';
+    return true;
+  }
+  function placeToken(g, k) {
+    if (g.phase !== 'token') return false;
+    const p = g.players[g.current];
+    const t = p.board[k];
+    if (!t || t.token || !t.animals.includes(g.ts.token)) return false;
+    t.token = g.ts.token;
+    let badge = false;
+    if (isReserve(t)) { p.badges++; badge = true; }
+    g.log.push({ type: 'turn', player: g.current, tile: g.ts.placedKey, token: k, animal: t.token, badge });
+    finishTurn(g);
+    return { badge };
+  }
+  function discardToken(g) {
+    if (g.phase !== 'token') return false;
+    returnTokens(g, [g.ts.token]);
+    g.log.push({ type: 'turn', player: g.current, tile: g.ts.placedKey, token: null, animal: g.ts.token });
+    finishTurn(g);
+    return true;
+  }
+  function finishTurn(g) {
+    const p = g.players[g.current];
+    g.events = [];
+    const pre = {};
+    for (const sk of g.sightings || []) pre[sk] = SV.sightingValue(g, sk, g.current);
+    p.turns++;
+    if (g.seasons && p.turns % SV.SEASON_LEN === 0) {
+      const si = p.turns / SV.SEASON_LEN - 1;
+      const v = SV.seasonValue(p.board, g.seasons[si]);
+      p.seasonPts = p.seasonPts || [];
+      p.seasonPts[si] = v.pts;
+      g.events.push({ type: 'season', season: si, player: g.current, pts: v.pts, hab: g.seasons[si] });
+    }
+    for (const sk of g.sightings || []) {
+      const list = g.claims[sk];
+      if (list.some((c) => c.p === g.current)) continue;
+      if (SV.SIGHTINGS[sk].check(p.board)) {
+        const pts = pre[sk];
+        list.push({ p: g.current, turn: p.turns, round: p.turns });
+        g.events.push({ type: 'sighting', key: sk, player: g.current, pts });
+      }
+    }
+    g.market.forEach((m) => {
+      if (!m.tile) m.tile = g.tileBag.pop() || null;
+      if (!m.token) m.token = drawToken(g);
+    });
+    resolveAutoOverpop(g);
+    if (g.players.every((x) => x.turns >= g.turnsPerPlayer)) {
+      g.finished = true; g.phase = 'over'; g.ts = { snapshot: null };
+      return;
+    }
+    g.current = (g.current + 1) % g.players.length;
+    startTurn(g);
+  }
+
+  // ---------------------------------------------------------------- Bots
+  function matchingEdges(board, k, tile) {
+    const [q, r] = parseKey(k);
+    let m = 0, n = 0;
+    for (let e = 0; e < 6; e++) {
+      const nb = board[key(q + DIRS[e][0], r + DIRS[e][1])];
+      if (!nb) continue;
+      n++;
+      if (edgeHabitat(tile, e) === edgeHabitat(nb, (e + 3) % 6)) m++;
+    }
+    return { m, n };
+  }
+  function habitatScore(board) {
+    let s = 0;
+    for (const h of HAB_KEYS) s += SV.largestCorridor(board, h).size;
+    return s;
+  }
+  function withTile(board, k, tile, rot) {
+    const b = Object.assign({}, board);
+    b[k] = Object.assign({}, tile, { rot, token: null });
+    return b;
+  }
+  function withToken(board, k, animal) {
+    const b = Object.assign({}, board);
+    b[k] = Object.assign({}, b[k], { token: animal });
+    return b;
+  }
+  /** Best (position, rotation) list for a tile ranked by corridors + edge harmony. */
+  function rankPlacements(board, tile, limit) {
+    const out = [];
+    const rots = isReserve(tile) ? [0] : [0, 1, 2, 3, 4, 5];
+    for (const k of openSpots(board)) {
+      for (const rot of rots) {
+        const t = Object.assign({}, tile, { rot });
+        const b = withTile(board, k, tile, rot);
+        const { m, n } = matchingEdges(board, k, t);
+        const v = habitatScore(b) + 0.35 * m - 0.15 * (n - m) + 0.05 * n;
+        out.push({ k, rot, v });
+      }
+    }
+    out.sort((a, b) => b.v - a.v);
+    return out.slice(0, limit);
+  }
+  function openSlotValue(board) {
+    let v = 0;
+    for (const k in board) if (!board[k].token) v += 0.12 * board[k].animals.length + (isReserve(board[k]) ? 0.3 : 0);
+    return v;
+  }
+  function potential(board, cards, base) {
+    let total = 0;
+    for (const a of ANIMAL_KEYS) {
+      let bestGain = 0;
+      for (const sk of tokenSpots(board, a)) {
+        const gain = scoreBoard(withToken(board, sk, a), cards).total - base;
+        if (gain > bestGain) bestGain = gain;
+      }
+      total += bestGain;
+    }
+    return total / 2.5;
+  }
+  /**
+   * Plan a full bot turn from the current state (phase must be 'choose').
+   * Returns { tileIdx, tokenIdx, k, rot, tokenKey|null }.
+   */
+  function planBotTurn(g) {
+    const p = g.players[g.current];
+    const lvl = p.level || 'normal';
+    const cards = g.cards;
+    const turnsLeft = g.turnsPerPlayer - p.turns;
+    const options = g.market.map((m, i) => [i, i, 0]).filter((o) => g.market[o[0]].tile);
+    if (lvl === 'hard' && p.badges > 0) {
+      for (let i = 0; i < 4; i++) for (let j = 0; j < 4; j++) if (i !== j && g.market[i].tile && g.market[j].token) options.push([i, j, 1]);
+    }
+    const K = lvl === 'easy' ? 3 : lvl === 'hard' ? 8 : 5;
+    const future = lvl === 'easy' ? 0 : turnsLeft > 2 ? 1 : 0;
+    let cands = [];
+    const cache = {};
+    const seasonIdx = Math.min(3, Math.floor(p.turns / SV.SEASON_LEN));
+    const seasonW = lvl === 'easy' ? 0.3 : 0.25 + 0.15 * ((p.turns % SV.SEASON_LEN) + 1);
+    const open = (g.sightings || []).filter((sk) => !g.claims[sk].some((c) => c.p === g.current));
+    for (const [ti, ki, cost] of options) {
+      const tile = g.market[ti].tile, animal = g.market[ki].token;
+      const placements = cache[ti] || (cache[ti] = rankPlacements(p.board, tile, K));
+      for (const pl of placements) {
+        const b = withTile(p.board, pl.k, tile, pl.rot);
+        const choices = [{ tokenKey: null, board: b, badge: 0 }];
+        for (const sk of tokenSpots(b, animal)) choices.push({ tokenKey: sk, board: withToken(b, sk, animal), badge: isReserve(b[sk]) ? 1 : 0 });
+        for (const c of choices) {
+          const s = scoreBoard(c.board, cards).total;
+          let sv = 0;
+          for (const sk of open) if (SV.SIGHTINGS[sk].check(c.board)) sv += (g.claims[sk].length ? 3 : 6);
+          let v = s + sv + seasonW * (g.seasons ? SV.seasonValue(c.board, g.seasons[seasonIdx]).pts : 0) + c.badge * 1.4 - cost * 1.6 + pl.v * 0.02 + future * openSlotValue(c.board) * (c.tokenKey ? 1 : 0.6);
+          if (lvl === 'easy') v += nextRand(g) * 6;
+          cands.push({ v, s, board: c.board, tileIdx: ti, tokenIdx: ki, k: pl.k, rot: pl.rot, tokenKey: c.tokenKey });
+        }
+      }
+    }
+    cands.sort((a, b) => b.v - a.v);
+    if (future) {
+      // Look one token ahead: how much could the next animal of each kind add on this board?
+      const w = lvl === 'hard' ? 0.45 : 0.3;
+      cands = cands.slice(0, lvl === 'hard' ? 14 : 8);
+      for (const c of cands) c.v += w * potential(c.board, cards, c.s);
+      cands.sort((a, b) => b.v - a.v);
+    }
+    const best = cands[0];
+    delete best.board;
+    return best;
+  }
+  /** Should the bot take the free three-of-a-kind wipe? */
+  function botWantsOverpop(g) {
+    const a = overpopAnimal(g);
+    if (!a) return false;
+    const p = g.players[g.current];
+    return tokenSpots(p.board, a).length < 2 || p.level === 'hard';
+  }
+  /** Run a complete bot turn synchronously (used in simulation/tests). */
+  function playBotTurn(g) {
+    if (botWantsOverpop(g)) doOverpopWipe(g);
+    const plan = planBotTurn(g);
+    choose(g, plan.tileIdx, plan.tokenIdx);
+    placeTile(g, plan.k, plan.rot);
+    if (plan.tokenKey && tokenSpots(g.players[g.current].board, g.ts.token).includes(plan.tokenKey)) placeToken(g, plan.tokenKey);
+    else discardToken(g);
+    return plan;
+  }
+
+  Object.assign(SV, {
+    TURNS, PLAYER_COLORS, createGame, overpopAnimal, doOverpopWipe, badgeCull, restartTurn, choose, openSpots,
+    tokenSpots, relocate, relocateSpots, placeTile, placeToken, discardToken, planBotTurn, botWantsOverpop, playBotTurn, marketCounts,
+    withTile, withToken, matchingEdges,
+  });
+  if (typeof module !== 'undefined' && module.exports) module.exports = SV;
+})(typeof window !== 'undefined' ? window : globalThis);
