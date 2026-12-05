@@ -129,6 +129,8 @@ int dialog;
 int dlg_sel;
 bool show_guide;
 int guide_p;
+int guide_sel;          // Field Guide topic
+#define GUIDE_ITEMS 10
 bool show_pause;
 int pause_sel;
 
@@ -944,12 +946,9 @@ void update_game()
     if( show_guide )
     {
         if( hit( in_b ) || hit( in_y ) ) { show_guide = false; sfx( SND_SELECT ); }
-        if( !G.shared && G.n > 1 )
-        {
-            if( hit( in_l ) ) { guide_p = ( guide_p + G.n - 1 ) % G.n; sfx( SND_SELECT ); }
-            if( hit( in_r ) ) { guide_p = ( guide_p + 1 ) % G.n; sfx( SND_SELECT ); }
-        }
-        else if( G.shared )
+        int dy = dir_y();
+        if( dy != 0 ) { guide_sel = ( guide_sel + dy + GUIDE_ITEMS ) % GUIDE_ITEMS; sfx( SND_SELECT ); }
+        if( G.n > 1 )
         {
             if( hit( in_l ) ) { guide_p = ( guide_p + G.n - 1 ) % G.n; sfx( SND_SELECT ); }
             if( hit( in_r ) ) { guide_p = ( guide_p + 1 ) % G.n; sfx( SND_SELECT ); }
@@ -957,7 +956,7 @@ void update_game()
         return;
     }
     if( hit( in_start ) ) { show_pause = true; pause_sel = 0; sfx( SND_SELECT ); return; }
-    if( hit( in_y ) && dialog == DLG_NONE ) { open_guide(); return; }
+    if( hit( in_y ) ) { open_guide(); return; }
 
     if( gm_state == GM_BOT ) { update_bot(); if( hit( in_l ) ) cycle_view( -1 ); if( hit( in_r ) ) cycle_view( 1 ); return; }
     if( gm_state == GM_WAIT )
@@ -1257,13 +1256,24 @@ void draw_dialog()
 //   FIELD GUIDE (scores, cards, corridors, Sightings, Seasons)
 // =============================================================================
 
+void guide_footer()
+{
+    int hx = 14;
+    hx = hint( hx, 338, 'B', "Close", C_MUTED );
+    text( &font_body, hx, 339, "D-pad: choose a topic", C_MUTED );
+    hx += text_width( &font_body, "D-pad: choose a topic" ) + 14;
+    if( G.n > 1 ) hint( hx, 338, 'R', "Next ranger", C_MUTED );
+}
+
+// left: topics with their points; right: everything about the selected topic
+
 void draw_guide()
 {
     int p = guide_p;
     board_t* b = board_of( &G, p );
     update_live( &G );
     clear_screen( make_color_rgb( 22, 13, 6 ) );
-
+    
     // header
     dot( 18, 18, 14, player_color[ p ] );
     text( &font_title, 30, 3, name_of( p ), C_GOLD );
@@ -1272,85 +1282,166 @@ void draw_guide()
     text( &font_body, 200, 10, sb, C_MUTED );
     text_num_right( &font_title, SCREEN_W - 14, 3, live_total[ p ], C_GOLD );
     fill_rect( 10, 34, SCREEN_W - 20, 1, C_LINE );
-
-    // wildlife cards
+    
     if( G.shared ) score_shared_all( b, G.cards, G.n ); else score_board( b, G.cards );
-    for( int a = 0; a < ANIMAL_COUNT; a++ )
+    int si = current_season_idx( p );
+    int shab = G.seasons[ si ];
+    int season_now = season_value( b, shab, owner_filter( p ) );
+    
+    // ---- topic list
+    for( int i = 0; i < GUIDE_ITEMS; i++ )
     {
-        int y = 42 + a * 52;
-        int v = G.cards[ a ];
+        int y = 40 + i * 29;
+        if( i == guide_sel ) fill_rect( 8, y, 290, 28, make_color_rgba( 120, 80, 30, 230 ) );
+        int ty = y + 4;
+        sb_clear();
+        if( i < 5 )
+        {
+            int pts = sc_animal[ i ];
+            if( G.shared ) pts = sh_animal[ p * ANIMAL_COUNT + i ];
+            sprite( TEX_UI, R_UI_ICON_LION_24 + i, 24, y + 14 );
+            text( &font_body_lg, 42, ty, card_name[ i * 3 + G.cards[ i ] ], C_TEXT );
+            sb_num( pts );
+        }
+        else if( i == 5 )
+        {
+            for( int h = 0; h < HAB_COUNT; h++ ) dot( 15 + ( h % 3 ) * 7, y + 9 + ( h / 3 ) * 9, 8, hab_color[ h ] );
+            text( &font_body_lg, 42, ty, "Habitat corridors", C_TEXT );
+            int sum = sc_hab_total;
+            if( G.shared ) sum = sh_hab_total[ p ];
+            sb_num( sum );
+        }
+        else if( i < 9 )
+        {
+            int s = i - 6, key = G.sightings[ s ];
+            sprite( TEX_UI, R_UI_BINO, 24, y + 14 );
+            text( &font_body_lg, 42, ty, sight_name[ key ], C_TEXT );
+            if( !sight_open( s, p ) ) sb_add( "Spotted" );
+            else { sb_num( bv_min( sight_need[ key ], sight_progress( b, key ) ) ); sb_ch( '/' ); sb_num( sight_need[ key ] ); }
+        }
+        else
+        {
+            sprite( TEX_UI, R_UI_SEASON_0 + season_icon[ shab ], 24, y + 14 );
+            text( &font_body_lg, 42, ty, season_name[ shab ], C_TEXT );
+            sb_num( season_now );
+        }
+        text_right( &font_body_lg, 290, ty, sb, C_GOLD );
+    }
+    
+    // ---- detail panel
+    int x = 316, w = 306, y = 44;
+    panel( 306, 40, 324, 288 );
+    
+    if( guide_sel < 5 )
+    {
+        int a = guide_sel, v = G.cards[ a ];
         int pts = sc_animal[ a ];
         if( G.shared ) pts = sh_animal[ p * ANIMAL_COUNT + a ];
-        sprite( TEX_UI, R_UI_TOKEN_LION_28 + a, 26, y + 16 );
-        sb_clear(); sb_add( card_name[ a * 3 + v ] ); sb_add( "  (" ); sb_add( animal_name[ a ] ); sb_ch( ' ' ); sb_ch( 'A' + v ); sb_ch( ')' );
-        text( &font_body_lg, 46, y - 2, sb, C_TEXT );
-        text( &font_body, 46, y + 18, card_short[ a * 3 + v ], C_MUTED );
-        text_num_right( &font_title, 352, y, pts, C_GOLD );
+        sprite( TEX_UI, R_UI_TOKEN_LION_44 + a, x + 22, y + 24 );
+        text( &font_title, x + 52, y + 2, card_name[ a * 3 + v ], C_GOLD );
+        sb_clear(); sb_add( animal_name[ a ] ); sb_add( " card " ); sb_ch( 'A' + v ); sb_add( ": " ); sb_add( card_short[ a * 3 + v ] );
+        text( &font_body, x + 52, y + 28, sb, C_MUTED );
+        int yy = wrapped( &font_body_lg, x, y + 56, w, card_text[ a * 3 + v ], C_TEXT, true );
+        if( G.shared && ( a != ANIMAL_RHINO || v != CARD_A ) && ( a != ANIMAL_ELEPHANT || v != CARD_B ) )
+          yy = wrapped( &font_body, x, yy + 4, w, "Shared reserve: each scoring group pays its herd leader in full; other contributors get half.", C_MUTED, true );
+        sb_clear(); sb_add( "Scoring now: " ); sb_num( pts ); sb_add( " points" );
+        text( &font_body_lg, x, yy + 8, sb, C_GOLD );
+        sb_clear(); sb_add( "Field note: " ); sb_add( animal_fact[ a ] );
+        wrapped( &font_body, x, yy + 36, w, sb, C_MUTED, true );
     }
-
-    // corridors
-    int x = 372;
-    text( &font_body, x, 42, "Largest corridors", C_GOLD );
-    for( int h = 0; h < HAB_COUNT; h++ )
+    else if( guide_sel == 5 )
     {
-        int y = 60 + h * 17;
-        dot( x + 6, y + 8, 11, hab_color[ h ] );
-        text( &font_body, x + 16, y, hab_name[ h ], C_TEXT );
-        int size = sc_hab[ h ];
-        if( G.shared ) size = sh_hab[ p * HAB_COUNT + h ];
-        sb_clear(); sb_num( size );
-        if( G.shared ) { sb_add( " / " ); sb_num( sh_cor_size[ h ] ); }
-        text_right( &font_body, SCREEN_W - 16, y, sb, C_TEXT );
-    }
-
-    // sightings
-    int sy = 150;
-    sb_clear(); sb_add( "Sightings " );
-    if( G.shared ) sb_add( "(first +7, then gone)" );
-    else if( G.n == 1 ) sb_add( "(+6 by turn 14, then +3)" );
-    else sb_add( "(first +6, later +3)" );
-    text( &font_body, x, sy, sb, C_GOLD );
-    for( int s = 0; s < 3; s++ )
-    {
-        int y = sy + 18 + s * 31;
-        int key = G.sightings[ s ];
-        bool done = !sight_open( s, p );
-        if( G.shared ) done = G.claim_n[ s ] > 0;
-        int prog = bv_min( sight_need[ key ], sight_progress( b, key ) );
-        text( &font_body, x, y, sight_name[ key ], C_TEXT );
+        text( &font_title, x, y + 2, "Habitat corridors", C_GOLD );
+        for( int h = 0; h < HAB_COUNT; h++ )
+        {
+            int ry = y + 34 + h * 19;
+            dot( x + 6, ry + 8, 11, hab_color[ h ] );
+            text( &font_body_lg, x + 18, ry, hab_name[ h ], C_TEXT );
+            int size = sc_hab[ h ];
+            if( G.shared ) size = sh_hab[ p * HAB_COUNT + h ];
+            sb_clear(); sb_num( size );
+            if( G.shared ) { sb_add( " of " ); sb_num( sh_cor_size[ h ] ); }
+            if( size == 1 ) sb_add( " tile" ); else sb_add( " tiles" );
+            text_right( &font_body_lg, x + w, ry, sb, C_TEXT );
+        }
         sb_clear();
-        if( done ) sb_add( "Spotted" ); else { sb_num( prog ); sb_ch( '/' ); sb_num( sight_need[ key ] ); }
-        text_right( &font_body, SCREEN_W - 16, y, sb, C_GOLD );
-        fill_rect( x, y + 17, 252, 5, make_color_rgba( 255, 255, 255, 40 ) );
-        int w = 252 * prog / sight_need[ key ];
-        if( done ) w = 252;
-        fill_rect( x, y + 17, w, 5, C_GOLD );
-        for( int j = 0; j < G.claim_n[ s ]; j++ ) dot( x + 4 + j * 10, y + 28, 7, player_color[ G.claim_p[ s * MAX_PLAYERS + j ] ] );
+        if( G.shared ) sb_add( "Each habitat's largest corridor on the shared board pays 1 point per tile you laid in it. Tiles connect when the touching edges share a habitat." );
+        else sb_add( "For each habitat, your largest group of connected tiles scores 1 point per tile. Tiles connect when the touching edges share a habitat." );
+        int yy = wrapped( &font_body, x, y + 134, w, sb, C_TEXT, true );
+        sb_clear(); sb_add( "End bonus: " );
+        if( G.n == 1 ) sb_add( "+2 for every corridor of 6 or more tiles." );
+        else if( G.n == 2 ) sb_add( "the largest corridor of each habitat earns +3 (a tie +2 each)." );
+        else sb_add( "+4 for the largest corridor of each habitat, +2 for the second (a tie for largest +3 each)." );
+        if( G.shared ) sb_add( " The bonus goes to whoever laid the most tiles in it." );
+        wrapped( &font_body, x, yy + 6, w, sb, C_GOLD, true );
     }
-
-    // season
-    int si = current_season_idx( p );
-    int hab = G.seasons[ si ];
-    int y = 256;
-    sb_clear(); sb_add( "Season " ); sb_num( si + 1 ); sb_add( " of 4: " ); sb_add( season_name[ hab ] );
-    text( &font_body, x, y, sb, C_GOLD );
-    sb_clear(); sb_add( "1 per " ); if( G.shared ) sb_add( "animal of yours" ); else sb_add( "animal" ); sb_add( " in the largest " ); sb_add( hab_name[ hab ] ); sb_add( " corridor" );
-    wrapped( &font_body, x, y + 17, 255, sb, C_MUTED, true );
-    for( int j = 0; j < SEASONS_PER_GAME; j++ )
+    else if( guide_sel < 9 )
     {
-        int sx = x + 14 + j * 40;
-        int col = make_color_rgba( 255, 255, 255, 90 );
-        if( j == si ) col = color_white;
-        sprite_tinted( TEX_UI, R_UI_SEASON_0 + season_icon[ G.seasons[ j ] ], sx, y + 62, col );
-        if( j < si || G.turns[ p ] >= ( j + 1 ) * SEASON_LEN ) text_num( &font_body, sx + 12, y + 54, G.season_pts[ p * SEASONS_PER_GAME + j ], C_GOLD );
+        int s = guide_sel - 6, key = G.sightings[ s ];
+        int prog = bv_min( sight_need[ key ], sight_progress( b, key ) );
+        bool done = !sight_open( s, p );
+        text( &font_title, x, y + 2, sight_name[ key ], C_GOLD );
+        int yy = wrapped( &font_body_lg, x, y + 34, w, sight_text[ key ], C_TEXT, true );
+        fill_rect( x, yy + 8, w, 8, make_color_rgba( 255, 255, 255, 40 ) );
+        int bw = w * prog / sight_need[ key ];
+        if( done ) bw = w;
+        fill_rect( x, yy + 8, bw, 8, C_GOLD );
+        sb_clear();
+        if( done ) sb_add( "Spotted!" ); else { sb_add( "Progress " ); sb_num( prog ); sb_add( " of " ); sb_num( sight_need[ key ] ); }
+        text( &font_body_lg, x, yy + 22, sb, C_TEXT );
+        sb_clear();
+        if( G.shared ) sb_add( "Shared reserve: the first ranger to complete it scores +7, then it closes." );
+        else if( G.n == 1 ) sb_add( "Solo: +6 if you complete it by turn 14, +3 after that." );
+        else sb_add( "The first ranger to complete it scores +6 (and anyone else who does in the same round); later rangers +3." );
+        yy = wrapped( &font_body, x, yy + 52, w, sb, C_GOLD, true );
+        if( G.claim_n[ s ] > 0 )
+        {
+            text( &font_body, x, yy + 6, "Spotted by:", C_MUTED );
+            for( int j = 0; j < G.claim_n[ s ]; j++ )
+            {
+                int cp = G.claim_p[ s * MAX_PLAYERS + j ];
+                dot( x + 6, yy + 34 + j * 18, 10, player_color[ cp ] );
+                sb_clear(); sb_add( name_of( cp ) ); sb_add( " - turn " ); sb_num( G.claim_turn[ s * MAX_PLAYERS + j ] );
+                text( &font_body, x + 16, yy + 26 + j * 18, sb, C_TEXT );
+            }
+        }
     }
-    sb_clear(); sb_add( "now " ); sb_num( season_value( b, hab, owner_filter( p ) ) );
-    text_right( &font_body, SCREEN_W - 16, y + 54, sb, C_TEXT );
-
-    // footer
-    int hx = 14;
-    hx = hint( hx, 338, 'B', "Close", C_MUTED );
-    if( G.n > 1 ) hint( hx, 338, 'R', "Next ranger", C_MUTED );
+    else
+    {
+        text( &font_title, x, y + 2, season_name[ shab ], C_GOLD );
+        sb_clear(); sb_add( "Season " ); sb_num( si + 1 ); sb_add( " of 4 " ); sb_ch( CH_MIDDOT ); sb_ch( ' ' ); sb_add( hab_name[ shab ] ); sb_add( ". " ); sb_add( season_blurb[ shab ] );
+        int yy = wrapped( &font_body, x, y + 32, w, sb, C_MUTED, true );
+        sb_clear(); sb_add( "When this season ends you score 1 point per " );
+        if( G.shared ) sb_add( "animal of yours" ); else sb_add( "animal" );
+        sb_add( " standing in " ); if( G.shared ) sb_add( "the" ); else sb_add( "your" );
+        sb_add( " largest " ); sb_add( hab_name[ shab ] ); sb_add( " corridor." );
+        yy = wrapped( &font_body_lg, x, yy + 6, w, sb, C_TEXT, true );
+        sb_clear();
+        if( G.turns[ p ] >= G.turns_per_player ) sb_add( "All seasons are complete." );
+        else
+        {
+            int left = SEASON_LEN - ( G.turns[ p ] % SEASON_LEN );
+            sb_add( "Ends in " ); sb_num( left ); if( left == 1 ) sb_add( " turn" ); else sb_add( " turns" );
+            sb_add( ". Worth " ); sb_num( season_now ); sb_add( " now." );
+        }
+        yy = wrapped( &font_body_lg, x, yy + 6, w, sb, C_GOLD, true );
+        for( int j = 0; j < SEASONS_PER_GAME; j++ )
+        {
+            int ry = yy + 8 + j * 22;
+            int h = G.seasons[ j ];
+            int col = C_MUTED;
+            if( j == si ) col = C_TEXT;
+            sprite( TEX_UI, R_UI_SEASON_0 + season_icon[ h ], x + 10, ry + 9 );
+            sb_clear(); sb_add( season_name[ h ] ); sb_add( " - " ); sb_add( hab_name[ h ] );
+            text( &font_body, x + 26, ry, sb, col );
+            sb_clear();
+            if( G.turns[ p ] >= ( j + 1 ) * SEASON_LEN ) { sb_ch( '+' ); sb_num( G.season_pts[ p * SEASONS_PER_GAME + j ] ); }
+            else if( j == si ) sb_add( "now" );
+            text_right( &font_body, x + w, ry, sb, C_GOLD );
+        }
+    }
+    
+    guide_footer();
 }
 
 // =============================================================================
