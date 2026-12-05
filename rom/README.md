@@ -1,0 +1,42 @@
+# Bushveld for Apple TV (Vircon32 ROM)
+
+This folder builds `build/bushveld.v32`, a Vircon32 cartridge you can play in RetroArch
+(the Vircon32 core is included in RetroArch for Apple TV).
+
+**Status:** Phase 2, asset pipeline. The ROM is an asset viewer that shows every tile layer, token,
+icon, font and sound. The game itself comes in later phases.
+
+## Build
+
+Requirements: Node 22+, Chrome or Edge (used headless to render the art), and the
+[Vircon32 dev tools and emulator](https://github.com/vircon32/ComputerSoftware/releases).
+
+```powershell
+.\rom\build-rom.ps1          # full build (renders assets, compiles, packs)
+.\rom\build-rom.ps1 -SkipAssets -Run   # code-only rebuild, then open in the emulator
+```
+
+Tool locations default to `E:\Personal\Vircon32\...`; override them with `VIRCON32_TOOLS`,
+`VIRCON32_EMULATOR` and `CHROME_PATH`.
+In the emulator, click inside its window once: it doesn't start running until the window has focus.
+Keyboard: arrows = D-pad, X = A, Z = B, S = X, A = Y, Q/W = L/R, Enter = Start.
+
+## How it works
+
+| Step | File | What it does |
+|---|---|---|
+| Render | `tools/gen-assets.mjs` → `tools/render.html` / `render.js` | Loads the web game's `js/art.js` in headless Chrome and draws its SVG art into packed sprite sheets (≤1024×1024): tile layers at three hex sizes (16/24/36 px), UI icons, the landscape, and bitmap fonts (Fraunces and Nunito). Runs `js/sound.js` against an `OfflineAudioContext` on a virtual clock to record every sound effect, animal call and a seamless 24 s ambience loop. |
+| IDs | `src/gen/assets.h` (generated) | Texture, region, font and sound IDs, plus `define_asset_regions()`. |
+| Convert | `png2vircon`, `wav2vircon` | PNG → `.vtex`, WAV → `.vsnd`. |
+| Code | `src/main.c`, `src/tiles.h`, `src/text.h` | Draws tiles by stacking layers (shadow, habitat or two halves, divider, shade, reserve mark, slots or token) and draws proportional text. |
+| Pack | `packrom` with `build/rom.xml` (generated) | Produces `build/bushveld.v32`. |
+
+The art and sounds come from the web game's own code, so changes to `js/art.js` or `js/sound.js`
+carry over on the next build.
+
+## Vircon32 C gotchas
+
+- Strings are `int*`, with one character per 32-bit word. Use the `CH_*` codes for `· — ’ é × ★`.
+- There is no `?:` operator.
+- `color_orange` and other `color_*` names are macros in `video.h`, so don't reuse them.
+- `>>` is an arithmetic shift. Mask the result to get JavaScript's `>>>`.
