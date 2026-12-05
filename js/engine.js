@@ -51,13 +51,16 @@
     if (g && g.shared && g.board) g.players.forEach((p) => (p.board = g.board));
     return g;
   }
-  /** Score of board b for player i, used by the bots: in a shared reserve, own points minus a share of the best rival's. */
+  // Bot evaluations are whole numbers in thousandths of a point ("milli-points"), never fractions,
+  // so the Vircon32 port (rom/src/rules) reproduces every bot decision exactly.
+  const M = 1000;
+  /** Score of board b for player i, used by the bots (milli-points): in a shared reserve, own points minus a share of the best rival's. */
   function evalFor(g, b, i) {
-    if (!g.shared) return scoreBoard(b, g.cards).total;
+    if (!g.shared) return scoreBoard(b, g.cards).total * M;
     const all = SV.scoreSharedAll(b, g.cards, g.players.length);
     let rival = 0;
     all.forEach((x, j) => { if (j !== i && x.total > rival) rival = x.total; });
-    return all[i].total - 0.45 * rival;
+    return all[i].total * M - 450 * rival;
   }
 
   // ---------------------------------------------------------------- Market helpers
@@ -320,16 +323,17 @@
         const t = Object.assign({}, tile, { rot });
         const b = withTile(board, k, tile, rot);
         const { m, n } = matchingEdges(board, k, t);
-        const v = habitatScore(b) + 0.35 * m - 0.15 * (n - m) + 0.05 * n;
+        const v = habitatScore(b) * M + 350 * m - 150 * (n - m) + 50 * n; // milli-points
         out.push({ k, rot, v });
       }
     }
     out.sort((a, b) => b.v - a.v);
     return out.slice(0, limit);
   }
+  /** Milli-points; always a multiple of 60. */
   function openSlotValue(board) {
     let v = 0;
-    for (const k in board) if (!board[k].token) v += 0.12 * board[k].animals.length + (isReserve(board[k]) ? 0.3 : 0);
+    for (const k in board) if (!board[k].token) v += 120 * board[k].animals.length + (isReserve(board[k]) ? 300 : 0);
     return v;
   }
   function potential(board, evalB, base, owner, cap) {
@@ -344,7 +348,7 @@
       }
       total += bestGain;
     }
-    return total / 2.5;
+    return total * 2 / 5; // gains are multiples of 50, so this stays whole (and a multiple of 20)
   }
   /**
    * Plan a full bot turn from the current state (phase must be 'choose').
@@ -364,7 +368,7 @@
     let cands = [];
     const cache = {};
     const seasonIdx = Math.min(3, Math.floor(p.turns / SV.SEASON_LEN));
-    const seasonW = lvl === 'easy' ? 0.3 : 0.25 + 0.15 * ((p.turns % SV.SEASON_LEN) + 1);
+    const seasonW = lvl === 'easy' ? 300 : 250 + 150 * ((p.turns % SV.SEASON_LEN) + 1); // milli-points per season point
     const me = g.current, sh = !!g.shared;
     const evalB = (b) => evalFor(g, b, me);
     const open = (g.sightings || []).filter((sk) => (sh ? !g.claims[sk].length : !g.claims[sk].some((c) => c.p === me)));
@@ -379,8 +383,9 @@
           const s = evalB(c.board);
           let sv = 0;
           for (const sk of open) if (SV.SIGHTINGS[sk].check(c.board)) sv += sh ? SV.SHARED_SIGHT : (g.claims[sk].length ? 3 : 6);
-          let v = s + sv + seasonW * (g.seasons ? SV.seasonValue(c.board, g.seasons[seasonIdx], sh ? me : null).pts : 0) + c.badge * 1.4 - cost * 1.6 + pl.v * 0.02 + future * openSlotValue(c.board) * (c.tokenKey ? 1 : 0.6);
-          if (lvl === 'easy') v += nextRand(g) * 6;
+          const slots = future ? openSlotValue(c.board) : 0;
+          let v = s + sv * M + seasonW * (g.seasons ? SV.seasonValue(c.board, g.seasons[seasonIdx], sh ? me : null).pts : 0) + c.badge * 1400 - cost * 1600 + pl.v / 50 + (c.tokenKey ? slots : slots * 3 / 5);
+          if (lvl === 'easy') v += Math.floor(nextRand(g) * 6000);
           cands.push({ v, s, board: c.board, tileIdx: ti, tokenIdx: ki, k: pl.k, rot: pl.rot, tokenKey: c.tokenKey });
         }
       }
@@ -388,9 +393,11 @@
     cands.sort((a, b) => b.v - a.v);
     if (future) {
       // Look one token ahead: how much could the next animal of each kind add on this board?
-      const w = lvl === 'hard' ? 0.45 : 0.3;
       cands = cands.slice(0, lvl === 'hard' ? 14 : 8);
-      for (const c of cands) c.v += w * potential(c.board, evalB, c.s, me, sh ? 10 : 0);
+      for (const c of cands) {
+        const pot = potential(c.board, evalB, c.s, me, sh ? 10 : 0);
+        c.v += lvl === 'hard' ? pot * 9 / 20 : pot * 3 / 10; // weights 0.45 / 0.3, exact on multiples of 20
+      }
       cands.sort((a, b) => b.v - a.v);
     }
     // Predator's Chase: a settled lion/leopard may push a rival animal away.
@@ -415,7 +422,7 @@
       for (const to of tokenSpots(b, t.token)) {
         if (SV.hexDistance(to, n) > 2) continue;
         const gain = evalB(withMove(b, n, to)) - base;
-        if (gain > 0.4 && (!best || gain > best.gain)) best = { from: n, to, gain };
+        if (gain > 400 && (!best || gain > best.gain)) best = { from: n, to, gain };
       }
     }
     return best;

@@ -3,8 +3,8 @@
 This folder builds `build/bushveld.v32`, a Vircon32 cartridge you can play in RetroArch
 (the Vircon32 core is included in RetroArch for Apple TV).
 
-**Status:** Phase 2, asset pipeline. The ROM is an asset viewer that shows every tile layer, token,
-icon, font and sound. The game itself comes in later phases.
+**Status:** Phase 3, game rules ported to C. Every rule and the bots in `src/rules/` play games identical
+to the JavaScript's, checked move by move. The ROM is still the asset viewer; the TV interface comes in Phase 4.
 
 ## Build
 
@@ -33,6 +33,21 @@ Keyboard: arrows = D-pad, X = A, Z = B, S = X, A = Y, Q/W = L/R, Enter = Start.
 
 The art and sounds come from the web game's own code, so changes to `js/art.js` or `js/sound.js`
 carry over on the next build.
+
+## Rules port and tests
+
+`src/rules/` ports `js/core.js` and `js/engine.js`: scoring, Sightings, Seasons, Shared Reserve, the market, turn flow and the bots.
+The same source compiles with the Vircon32 compiler and natively with MSVC (C++ mode, `BV_NATIVE`), using the `ARR()`
+macro for arrays. The bots score moves in whole thousandths of a point (in `engine.js` too), so both versions make
+identical decisions.
+
+```powershell
+.om	estsun-rules-test.ps1 -Games 200 -Full   # native C vs JS: every move, market, RNG state and card score
+.om	estsuild-test-rom.ps1 -Games 8 -Run      # the same games inside Vircon32, compared by trace hash
+```
+
+`tests/ref-trace.js` writes the JavaScript trace, and `src/rules/trace.h` writes the C one in the same format.
+The test ROM also reports how long the bots take. Click the emulator window once to start it.
 
 ## Vircon32 C gotchas
 

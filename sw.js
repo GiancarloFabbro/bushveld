@@ -1,5 +1,5 @@
 // Bushveld offline support: cache the game shell, refresh it in the background.
-const CACHE = 'bushveld-v2';
+const CACHE = 'bushveld-v3';
 const SHELL = ['./', 'index.html', 'css/style.css', 'js/core.js', 'js/engine.js', 'js/art.js', 'js/sound.js', 'js/ui.js',
   'manifest.webmanifest', 'icons/icon-180.png', 'icons/icon-192.png', 'icons/icon-512.png'];
 
