@@ -102,6 +102,10 @@
     Object.keys(BTN_ICONS).forEach((n) => addSvg(sheet, 'btn_' + n, [0, 0, 24, 24], 1, BTN_ICONS[n], [12, 12]));
     addSvg(sheet, 'shield', [-7, -8, 7, 9], 1.2, SHIELD);
     Object.keys(MODE_ICONS).forEach((n) => addSvg(sheet, 'mode_' + n, [0, 0, 34, 34], 1, MODE_ICONS[n], [17, 17]));
+    // drawing primitives, tinted and scaled at runtime
+    addSvg(sheet, 'white', [0, 0, 8, 8], 1, '<rect width="8" height="8" fill="#fff"/>', [0, 0]);
+    addSvg(sheet, 'dot', [-8, -8, 8, 8], 1, '<circle r="7.5" fill="#fff"/>');
+    addSvg(sheet, 'ring', [-8, -8, 8, 8], 1, '<circle r="6.5" fill="none" stroke="#fff" stroke-width="1.6"/>');
   }
 
   function addLandscape() {

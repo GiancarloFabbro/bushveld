@@ -3,8 +3,21 @@
 This folder builds `build/bushveld.v32`, a Vircon32 cartridge you can play in RetroArch
 (the Vircon32 core is included in RetroArch for Apple TV).
 
-**Status:** Phase 3, game rules ported to C. Every rule and the bots in `src/rules/` play games identical
-to the JavaScript's, checked move by move. The ROM is still the asset viewer; the TV interface comes in Phase 4.
+**Status:** Phase 4, playable. The ROM has the full TV interface: title, setup, game, Field Guide,
+camp menu, results and How to play, with saves on the memory card. The rules in `src/rules/` play games
+identical to the JavaScript's, checked move by move.
+
+**Controls:**
+
+| Gamepad | Action |
+|---|---|
+| D-pad | Move the cursor |
+| A | Choose / place |
+| B | Back / undo the turn |
+| L / R | Rotate the tile, or view other reserves |
+| X | Ranger badge / release an animal / skip a chase |
+| Y | Field Guide |
+| Start | Camp menu |
 
 ## Build
 
@@ -28,7 +41,7 @@ Keyboard: arrows = D-pad, X = A, Z = B, S = X, A = Y, Q/W = L/R, Enter = Start.
 | Render | `tools/gen-assets.mjs` → `tools/render.html` / `render.js` | Loads the web game's `js/art.js` in headless Chrome and draws its SVG art into packed sprite sheets (≤1024×1024): tile layers at three hex sizes (16/24/36 px), UI icons, the landscape, and bitmap fonts (Fraunces and Nunito). Runs `js/sound.js` against an `OfflineAudioContext` on a virtual clock to record every sound effect, animal call and a seamless 24 s ambience loop. |
 | IDs | `src/gen/assets.h` (generated) | Texture, region, font and sound IDs, plus `define_asset_regions()`. |
 | Convert | `png2vircon`, `wav2vircon` | PNG → `.vtex`, WAV → `.vsnd`. |
-| Code | `src/main.c`, `src/tiles.h`, `src/text.h` | Draws tiles by stacking layers (shadow, habitat or two halves, divider, shade, reserve mark, slots or token) and draws proportional text. |
+| Code | `src/main.c`, `src/ui/*.h`, `src/tiles.h`, `src/text.h` | The screens (`ui/scr_game.h` for turn flow, bots, Field Guide and camp menu; `ui/scr_menus.h` for title, setup, results and rules), the board camera and cursor (`ui/boardview.h`), and shared UI parts (`ui/app.h`). Tiles are drawn as stacked layers. |
 | Pack | `packrom` with `build/rom.xml` (generated) | Produces `build/bushveld.v32`. |
 
 The art and sounds come from the web game's own code, so changes to `js/art.js` or `js/sound.js`
@@ -42,8 +55,11 @@ macro for arrays. The bots score moves in whole thousandths of a point (in `engi
 identical decisions.
 
 ```powershell
-.om	estsun-rules-test.ps1 -Games 200 -Full   # native C vs JS: every move, market, RNG state and card score
-.om	estsuild-test-rom.ps1 -Games 8 -Run      # the same games inside Vircon32, compared by trace hash
+.
+om	ests
+un-rules-test.ps1 -Games 200 -Full   # native C vs JS: every move, market, RNG state and card score
+.
+om	estsuild-test-rom.ps1 -Games 8 -Run      # the same games inside Vircon32, compared by trace hash
 ```
 
 `tests/ref-trace.js` writes the JavaScript trace, and `src/rules/trace.h` writes the C one in the same format.
