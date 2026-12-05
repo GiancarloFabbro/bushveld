@@ -73,6 +73,12 @@ try { Invoke-Tool 'packrom' @('rom.xml', '-o', $Rom) } finally { Pop-Location }
 $kb = [math]::Round((Get-Item $Rom).Length / 1KB)
 Write-Host "Built $Rom ($kb KB)"
 
+# the committed copy, ready to upload to RetroArch
+$Dist = Join-Path $Root 'dist'
+New-Item -ItemType Directory -Force $Dist | Out-Null
+Copy-Item $Rom (Join-Path $Dist 'bushveld.v32') -Force
+Write-Host "Copied to $(Join-Path $Dist 'bushveld.v32')"
+
 if ($Run) {
   Start-Process -FilePath $Emulator -ArgumentList "`"$Rom`"" -WorkingDirectory (Split-Path $Emulator)
 }

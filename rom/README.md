@@ -29,6 +29,8 @@ Requirements: Node 22+, Chrome or Edge (used headless to render the art), and th
 .\rom\build-rom.ps1 -SkipAssets -Run   # code-only rebuild, then open in the emulator
 ```
 
+The latest build is committed as `dist/bushveld.v32`: upload that file to RetroArch on the Apple TV.
+
 Tool locations default to `E:\Personal\Vircon32\...`; override them with `VIRCON32_TOOLS`,
 `VIRCON32_EMULATOR` and `CHROME_PATH`.
 In the emulator, click inside its window once: it doesn't start running until the window has focus.
