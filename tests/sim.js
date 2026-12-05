@@ -84,3 +84,31 @@ for (let i = 0; i < 30; i++) {
   SV.finalScores(g).forEach((s) => SV.ANIMAL_KEYS.forEach((a) => { const k = a + cards[a]; mx[k] = Math.max(mx[k] || 0, s.animals[a].points); }));
 }
 console.log('4p maxima', JSON.stringify(mx));
+
+// ---------------------------------------------------------------- Shared reserve
+{
+  // herd-leader rule: 3 lions (2 of player 0, 1 of player 1) in one group, Lion A pride of 3 = 8
+  const T = (tb) => ({ habitats: ['savanna'], animals: ['lion'], rot: 0, token: 'lion', tb, by: 0 });
+  const b = { '0,0': T(0), '1,0': T(0), '2,0': T(1) };
+  const cards = { lion: 'A', elephant: 'A', rhino: 'A', leopard: 'A', buffalo: 'A' };
+  const all = SV.scoreSharedAll(b, cards, 2);
+  assert.strictEqual(all[0].animals.lion.points, 8, 'leader full');
+  assert.strictEqual(all[1].animals.lion.points, 4, 'contributor half');
+  assert.strictEqual(all[0].habitats.savanna.size, 3, 'corridor tiles laid');
+  assert.strictEqual(all[1].habitats.savanna.size, 0);
+  console.log('shared unit checks ok');
+}
+const sharedGames = Math.max(2, Math.round(games / 10));
+for (const n of [2, 3, 4]) {
+  const totals = []; let chases = 0; const ts = Date.now();
+  for (let i = 0; i < sharedGames; i++) {
+    const cards = {}; SV.ANIMAL_KEYS.forEach((a, j) => (cards[a] = 'ABC'[(i + j) % 3]));
+    const g = SV.createGame({ shared: true, cards, seed: 7000 + i * 13 + n, players: Array.from({ length: n }, (_, j) => ({ type: 'bot', level: levels[(i + j) % 3] })) });
+    while (!g.finished) SV.playBotTurn(g);
+    assert(g.players.every((p) => p.board === g.board), 'shared board linked');
+    assert(Object.values(g.claims).every((l) => l.length <= 1), 'sightings claimed once');
+    chases += g.log.filter((l) => l.type === 'chase').length;
+    SV.finalScores(g).forEach((s) => totals.push(s.grand));
+  }
+  console.log(`shared ${n}p`.padEnd(12), 'avg', avg(totals), 'min', Math.min(...totals), 'max', Math.max(...totals), 'chases/game', (chases / sharedGames).toFixed(1), 'ms/game', ((Date.now() - ts) / sharedGames).toFixed(0));
+}

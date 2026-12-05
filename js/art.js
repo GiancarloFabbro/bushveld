@@ -121,10 +121,12 @@
 
   const EMOJI_FONT = `font-family="'Segoe UI Emoji','Apple Color Emoji','Noto Color Emoji',sans-serif"`;
 
-  function tokenMarkup(animal, cx, cy, r, extraClass) {
+  /** ownerColor (shared reserve): a coloured collar showing who settled the animal. */
+  function tokenMarkup(animal, cx, cy, r, extraClass, ownerColor) {
     const A = ANIMALS[animal];
+    const collar = ownerColor ? `<circle r="${(r + 3.2).toFixed(1)}" fill="${ownerColor}" stroke="#fff6dc" stroke-width="1.4"/>` : '';
     return `<g class="token ${extraClass || ''}" transform="translate(${cx.toFixed(1)},${cy.toFixed(1)})">
-      <g filter="url(#tokShadow)"><circle r="${r}" fill="${A.color}"/><circle r="${(r * 0.84).toFixed(1)}" fill="url(#tokFace)"/></g>
+      <g filter="url(#tokShadow)">${collar}<circle r="${r}" fill="${A.color}"/><circle r="${(r * 0.84).toFixed(1)}" fill="url(#tokFace)"/></g>
       <circle r="${(r * 0.84).toFixed(1)}" fill="none" stroke="${A.color}" stroke-opacity=".35" stroke-width="1.2" stroke-dasharray="2 3"/>
       ${iconG(animal, r * 1.62)}
     </g>`;
@@ -164,12 +166,18 @@
           <path d="M0 -6 L5 -3 V2 C5 5 2 7 0 8 C-2 7 -5 5 -5 2 V-3 Z" fill="#f4d27a" stroke="#6b4a12" stroke-width="1"/>
           <path d="M-2 0 l1.6 1.8 l3 -3.6" fill="none" stroke="#6b4a12" stroke-width="1.2"/></g>`;
     }
-    const content = tile.token && !opts.noToken ? tokenMarkup(tile.token, cx, cy, s * 0.42, opts.tokenCls) :slotMarkup(tile.animals, cx, cy, s);
+    const content = tile.token && !opts.noToken ? tokenMarkup(tile.token, cx, cy, s * 0.42, opts.tokenCls, opts.tokenOwner) : slotMarkup(tile.animals, cx, cy, s);
+    // shared reserve: a small coloured flag in the corner marks who laid the tile
+    let flag = '';
+    if (opts.tileOwner) {
+      const fx = cx - s * 0.5, fy = cy + s * 0.5, k = s / 52;
+      flag = `<g class="owner-flag" transform="translate(${fx.toFixed(1)},${fy.toFixed(1)}) scale(${k.toFixed(3)})"><path d="M-1 -9 V8" stroke="#3b2a14" stroke-width="1.6" stroke-linecap="round"/><path d="M0 -9 L9 -6 L0 -2.5Z" fill="${opts.tileOwner}" stroke="#2a1708" stroke-width=".8"/></g>`;
+    }
     return `<g class="tile ${opts.cls || ''}" ${opts.attrs || ''}>
       <g ${opts.shadow === false ? '' : 'filter="url(#tileShadow)"'}>${body}</g>
       <polygon points="${ptsStr(c)}" fill="url(#tileShade)" pointer-events="none"/>
       <polygon points="${ptsStr(c)}" fill="none" stroke="#3b2a14" stroke-opacity=".35" stroke-width="1.2"/>
-      ${reserve}${content}</g>`;
+      ${reserve}${flag}${content}</g>`;
   }
 
   /** Small standalone SVG of a tile (used in the market and rules). */

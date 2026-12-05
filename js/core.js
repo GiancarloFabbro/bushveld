@@ -205,6 +205,13 @@
           if (!gs.length) return { points: 0, notes: [] };
           const p = lookup(T, gs[0].length, 0);
           return { points: p, notes: [{ keys: gs[0], pts: p }].concat(gs.slice(1).map((g) => ({ keys: g, pts: 0 }))) };
+        },
+        /** Shared reserve: the largest herd you have an elephant in (herd-leader rule applies). */
+        shared(board, owner) {
+          const T = [0, 2, 5, 9, 14, 19, 24];
+          const gs = groupsOf(board, 'elephant').filter((g) => g.some((k) => board[k].tb === owner)).sort((a, b) => b.length - a.length);
+          if (!gs.length) return { points: 0, notes: [] };
+          return attribute(board, { notes: [{ keys: gs[0], pts: lookup(T, gs[0].length, 0) }] }, owner);
         } },
       C: { name: 'Waterhole Gathering', short: 'Near wetland, near family',
         text: 'Each elephant scores 1 if its tile or a tile next to it has Wetland, +1 for each elephant next to it (up to 3).',
@@ -231,6 +238,13 @@
           const notes = solo.length ? [{ keys: solo, pts: points }] : [];
           all.filter((k) => !solo.includes(k)).forEach((k) => notes.push({ keys: [k], pts: 0 }));
           return { points, notes };
+        },
+        /** Shared reserve: count only your own lone rhinos. */
+        shared(board, owner) {
+          const T = [0, 2, 4, 7, 10, 14, 18];
+          const mine = tokensOf(board, 'rhino').filter((k) => board[k].tb === owner && !hasNeighbor(board, k, 'rhino'));
+          const points = lookup(T, mine.length, 4);
+          return { points, notes: mine.length ? [{ keys: mine, pts: points }] : [] };
         } },
       B: { name: 'Grazing Range', short: 'Habitat variety around lone rhinos',
         text: 'Each rhino with no rhino next to it scores 1 per different habitat on its own tile and the 6 tiles around it (max 4).',
@@ -387,9 +401,10 @@
   };
   const SEASON_ORDER = ['wetland', 'forest', 'savanna', 'karoo', 'fynbos'];
   const SEASON_LEN = 5;
-  function seasonValue(board, hab) {
+  /** owner (shared reserve only): count just that player's animals. */
+  function seasonValue(board, hab, owner) {
     const c = largestCorridor(board, hab);
-    return { pts: c.keys.filter((k) => board[k].token).length, keys: c.keys };
+    return { pts: c.keys.filter((k) => board[k].token && (owner == null || board[k].tb === owner)).length, keys: c.keys };
   }
   const SIGHT_REWARD = { first: 6, later: 3, soloFast: 6, soloSlow: 3, soloBy: 14 };
   function chooseSightings(state) {
@@ -457,8 +472,61 @@
     return out;
   }
 
+  // ---------------------------------------------------------------- Shared reserve
+  // One board for everybody. Tiles remember who placed them (tile.by) and animals who settled
+  // them (tile.tb). Patterns are read across ALL animals; each scoring group/animal pays its
+  // herd leader (most animals in it) in full and every other contributor half, rounded down.
+  const SHARED_SIGHT = 7;
+  function herdShare(board, keys, owner, pts) {
+    const cnt = {};
+    keys.forEach((k) => { const o = board[k].tb; cnt[o] = (cnt[o] || 0) + 1; });
+    const mine = cnt[owner] || 0;
+    if (!mine) return null;
+    const lead = mine === Math.max(...Object.values(cnt));
+    return { pts: lead ? pts : Math.floor(pts / 2), lead, mine, of: keys.length };
+  }
+  function attribute(board, res, owner) {
+    let points = 0; const notes = [];
+    for (const n of res.notes) {
+      const sh = herdShare(board, n.keys, owner, n.pts);
+      if (!sh) continue;
+      points += sh.pts;
+      notes.push({ keys: n.keys, pts: sh.pts, full: n.pts, lead: sh.lead, shared: sh.of > sh.mine });
+    }
+    return { points, notes };
+  }
+  /** Score the shared board for every player at once (card rules run once, then get split). */
+  function scoreSharedAll(board, cards, n) {
+    const cardRes = {};
+    for (const a of ANIMAL_KEYS) { const c = CARDS[a][cards[a]]; if (!c.shared) cardRes[a] = c.score(board); }
+    const cors = {};
+    for (const h of HAB_KEYS) cors[h] = largestCorridor(board, h);
+    const out = [];
+    for (let i = 0; i < n; i++) {
+      const animals = {}, habitats = {};
+      let animalTotal = 0, habitatTotal = 0;
+      for (const a of ANIMAL_KEYS) {
+        const c = CARDS[a][cards[a]];
+        const r = c.shared ? c.shared(board, i) : attribute(board, cardRes[a], i);
+        animals[a] = r; animalTotal += r.points;
+      }
+      for (const h of HAB_KEYS) {
+        const mine = cors[h].keys.filter((k) => board[k].by === i).length;
+        habitats[h] = { size: mine, keys: cors[h].keys, total: cors[h].size };
+        habitatTotal += mine;
+      }
+      out.push({ animals, habitats, animalTotal, habitatTotal, total: animalTotal + habitatTotal });
+    }
+    return out;
+  }
+  /** Score board b from player i's point of view, in whichever mode the game uses. */
+  function scoreFor(game, b, i) {
+    return game.shared ? scoreSharedAll(b, game.cards, game.players.length)[i] : scoreBoard(b, game.cards);
+  }
+
   function finalScores(game) {
-    const per = game.players.map((p) => scoreBoard(p.board, game.cards));
+    const per = game.shared ? scoreSharedAll(game.board, game.cards, game.players.length)
+      : game.players.map((p) => scoreBoard(p.board, game.cards));
     const bonuses = corridorBonuses(per.map((s) => {
       const o = {}; HAB_KEYS.forEach((h) => (o[h] = s.habitats[h].size)); return o;
     }));
@@ -480,7 +548,8 @@
       const list = (game.claims && game.claims[sk]) || [];
       const idx = list.findIndex((c) => c.p === i);
       if (idx < 0) { out[sk] = 0; continue; }
-      if (game.players.length === 1) out[sk] = list[idx].turn <= SIGHT_REWARD.soloBy ? SIGHT_REWARD.soloFast : SIGHT_REWARD.soloSlow;
+      if (game.shared) out[sk] = idx === 0 ? SHARED_SIGHT : 0;
+      else if (game.players.length === 1) out[sk] = list[idx].turn <= SIGHT_REWARD.soloBy ? SIGHT_REWARD.soloFast : SIGHT_REWARD.soloSlow;
       else out[sk] = list[idx].round === list[0].round ? SIGHT_REWARD.first : SIGHT_REWARD.later;
     }
     return out;
@@ -490,6 +559,7 @@
   function sightingValue(game, sk, playerIdx) {
     const list = (game.claims && game.claims[sk]) || [];
     const p = game.players[playerIdx];
+    if (game.shared) return list.length ? 0 : SHARED_SIGHT;
     if (game.players.length === 1) return p.turns + 1 <= SIGHT_REWARD.soloBy ? SIGHT_REWARD.soloFast : SIGHT_REWARD.soloSlow;
     return !list.length || list[0].round === p.turns + 1 ? SIGHT_REWARD.first : SIGHT_REWARD.later;
   }
@@ -512,6 +582,7 @@
     nextRand, shuffle, HABITATS, HAB_KEYS, ANIMALS, ANIMAL_KEYS, DIRS, key, parseKey, neighborKeys, hexDistance,
     edgeHabitat, isReserve, buildBox, startClusters, tokensOf, groupsOf, CARDS, largestCorridor, scoreBoard,
     corridorBonuses, finalScores, SOLO_RANKS, soloRank, SIGHTINGS, SIGHT_KEYS, SIGHT_REWARD, chooseSightings, sightingPoints, sightingValue, SEASONS, SEASON_ORDER, SEASON_LEN, seasonValue,
+    SHARED_SIGHT, herdShare, attribute, scoreSharedAll, scoreFor,
   });
   root.SV = SV;
   if (typeof module !== 'undefined' && module.exports) module.exports = SV;

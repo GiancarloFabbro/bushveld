@@ -24,9 +24,19 @@
     g.sightings = SV.chooseSightings(g);
     g.sightings.forEach((k) => (g.claims[k] = []));
     const clusters = shuffle(startClusters(), g);
+    g.shared = !!opts.shared && n > 1;
+    if (g.shared) {
+      // One reserve for everybody: one starting landscape, two for 3–4 players. Start tiles belong to no one.
+      g.board = {};
+      const offs = n > 2 ? [[0, 0], [2, -1]] : [[0, 0]];
+      offs.forEach((o, ci) => clusters[ci].forEach((c) => (g.board[key(c.q + o[0], c.r + o[1])] = Object.assign({}, c.tile, { token: null, by: -1, tb: null }))));
+    }
     g.players = opts.players.map((p, i) => {
-      const board = {};
-      clusters[i].forEach((c) => (board[key(c.q, c.r)] = Object.assign({}, c.tile, { token: null })));
+      let board = g.board;
+      if (!g.shared) {
+        board = {};
+        clusters[i].forEach((c) => (board[key(c.q, c.r)] = Object.assign({}, c.tile, { token: null })));
+      }
       return { name: p.name || 'Player ' + (i + 1), type: p.type || 'human', level: p.level || 'normal',
         color: PLAYER_COLORS[i % 4], board, badges: 0, turns: 0, seasonPts: [] };
     });
@@ -34,6 +44,20 @@
     resolveAutoOverpop(g);
     startTurn(g);
     return g;
+  }
+
+  /** Shared reserve: every player's board is the one game board (JSON copies must be re-linked). */
+  function linkShared(g) {
+    if (g && g.shared && g.board) g.players.forEach((p) => (p.board = g.board));
+    return g;
+  }
+  /** Score of board b for player i, used by the bots: in a shared reserve, own points minus a share of the best rival's. */
+  function evalFor(g, b, i) {
+    if (!g.shared) return scoreBoard(b, g.cards).total;
+    const all = SV.scoreSharedAll(b, g.cards, g.players.length);
+    let rival = 0;
+    all.forEach((x, j) => { if (j !== i && x.total > rival) rival = x.total; });
+    return all[i].total - 0.45 * rival;
   }
 
   // ---------------------------------------------------------------- Market helpers
@@ -104,9 +128,10 @@
     if (g.phase !== 'choose' || p.badges < 1) return false;
     if (!relocateSpots(p.board, from).includes(to)) return false;
     p.badges--;
-    p.board[to] = Object.assign({}, p.board[to], { token: p.board[from].token });
-    p.board[from] = Object.assign({}, p.board[from], { token: null });
-    g.log.push({ type: 'relocate', player: g.current, from, to });
+    const owner = p.board[from].tb;
+    p.board[to] = Object.assign({}, p.board[to], { token: p.board[from].token, tb: owner });
+    p.board[from] = Object.assign({}, p.board[from], { token: null, tb: null });
+    g.log.push({ type: 'relocate', player: g.current, from, to, owner });
     return true;
   }
 
@@ -126,6 +151,7 @@
     const s = JSON.parse(ts.snapshot);
     Object.keys(g).forEach((k) => delete g[k]);
     Object.assign(g, s);
+    linkShared(g);
     g.phase = 'choose';
     g.ts = { overpopUsed: ts.overpopUsed, tile: null, token: null, tileIdx: -1, tokenIdx: -1, placedKey: null, badgePick: false, snapshot: ts.snapshot };
   }
@@ -156,7 +182,7 @@
     if (g.phase !== 'tile') return false;
     const p = g.players[g.current];
     if (p.board[k] || !neighborKeys(k).some((n) => p.board[n])) return false;
-    p.board[k] = Object.assign({}, g.ts.tile, { rot: isReserve(g.ts.tile) ? 0 : ((rot % 6) + 6) % 6, token: null });
+    p.board[k] = Object.assign({}, g.ts.tile, { rot: isReserve(g.ts.tile) ? 0 : ((rot % 6) + 6) % 6, token: null, by: g.current });
     g.ts.placedKey = k;
     g.phase = 'token';
     return true;
@@ -167,11 +193,48 @@
     const t = p.board[k];
     if (!t || t.token || !t.animals.includes(g.ts.token)) return false;
     t.token = g.ts.token;
+    t.tb = g.current;
     let badge = false;
     if (isReserve(t)) { p.badges++; badge = true; }
     g.log.push({ type: 'turn', player: g.current, tile: g.ts.placedKey, token: k, animal: t.token, badge });
+    g.ts.settled = k;
+    if (chaseOptions(g).length) { g.phase = 'chase'; return { badge, chase: true }; }
     finishTurn(g);
     return { badge };
+  }
+
+  // ---------------------------------------------------------------- Predator's Chase (shared reserve)
+  // Settle a lion or leopard and you may chase one rival prey animal next to it to another empty
+  // tile within 2 spaces that accepts it. The animal keeps its owner.
+  const PREDATORS = ['lion', 'leopard'];
+  function chaseOptions(g) {
+    if (!g.shared || !g.ts || !g.ts.settled) return [];
+    const b = g.board, k = g.ts.settled;
+    if (!b[k] || !PREDATORS.includes(b[k].token)) return [];
+    const out = [];
+    for (const n of neighborKeys(k)) {
+      const t = b[n];
+      if (!t || !t.token || PREDATORS.includes(t.token) || t.tb == null || t.tb === g.current || t.tb < 0) continue;
+      const tos = tokenSpots(b, t.token).filter((x) => SV.hexDistance(x, n) <= 2);
+      if (tos.length) out.push({ from: n, tos });
+    }
+    return out;
+  }
+  function doChase(g, from, to) {
+    if (g.phase !== 'chase') return false;
+    const opt = chaseOptions(g).find((o) => o.from === from);
+    if (!opt || !opt.tos.includes(to)) return false;
+    const b = g.board, owner = b[from].tb, animal = b[from].token;
+    b[to] = Object.assign({}, b[to], { token: animal, tb: owner });
+    b[from] = Object.assign({}, b[from], { token: null, tb: null });
+    g.log.push({ type: 'chase', player: g.current, from, to, owner, animal });
+    finishTurn(g, { type: 'chase', player: g.current, owner, animal, from, to });
+    return true;
+  }
+  function skipChase(g) {
+    if (g.phase !== 'chase') return false;
+    finishTurn(g);
+    return true;
   }
   function discardToken(g) {
     if (g.phase !== 'token') return false;
@@ -180,22 +243,22 @@
     finishTurn(g);
     return true;
   }
-  function finishTurn(g) {
+  function finishTurn(g, chased) {
     const p = g.players[g.current];
-    g.events = [];
+    g.events = chased ? [chased] : [];
     const pre = {};
     for (const sk of g.sightings || []) pre[sk] = SV.sightingValue(g, sk, g.current);
     p.turns++;
     if (g.seasons && p.turns % SV.SEASON_LEN === 0) {
       const si = p.turns / SV.SEASON_LEN - 1;
-      const v = SV.seasonValue(p.board, g.seasons[si]);
+      const v = SV.seasonValue(p.board, g.seasons[si], g.shared ? g.current : null);
       p.seasonPts = p.seasonPts || [];
       p.seasonPts[si] = v.pts;
       g.events.push({ type: 'season', season: si, player: g.current, pts: v.pts, hab: g.seasons[si] });
     }
     for (const sk of g.sightings || []) {
       const list = g.claims[sk];
-      if (list.some((c) => c.p === g.current)) continue;
+      if (g.shared ? list.length : list.some((c) => c.p === g.current)) continue;
       if (SV.SIGHTINGS[sk].check(p.board)) {
         const pts = pre[sk];
         list.push({ p: g.current, turn: p.turns, round: p.turns });
@@ -232,14 +295,20 @@
     for (const h of HAB_KEYS) s += SV.largestCorridor(board, h).size;
     return s;
   }
-  function withTile(board, k, tile, rot) {
+  function withTile(board, k, tile, rot, owner) {
     const b = Object.assign({}, board);
-    b[k] = Object.assign({}, tile, { rot, token: null });
+    b[k] = Object.assign({}, tile, { rot, token: null, by: owner });
     return b;
   }
-  function withToken(board, k, animal) {
+  function withToken(board, k, animal, owner) {
     const b = Object.assign({}, board);
-    b[k] = Object.assign({}, b[k], { token: animal });
+    b[k] = Object.assign({}, b[k], { token: animal, tb: owner });
+    return b;
+  }
+  function withMove(board, from, to) {
+    const b = Object.assign({}, board);
+    b[to] = Object.assign({}, b[to], { token: board[from].token, tb: board[from].tb });
+    b[from] = Object.assign({}, b[from], { token: null, tb: null });
     return b;
   }
   /** Best (position, rotation) list for a tile ranked by corridors + edge harmony. */
@@ -263,12 +332,14 @@
     for (const k in board) if (!board[k].token) v += 0.12 * board[k].animals.length + (isReserve(board[k]) ? 0.3 : 0);
     return v;
   }
-  function potential(board, cards, base) {
+  function potential(board, evalB, base, owner, cap) {
     let total = 0;
     for (const a of ANIMAL_KEYS) {
       let bestGain = 0;
-      for (const sk of tokenSpots(board, a)) {
-        const gain = scoreBoard(withToken(board, sk, a), cards).total - base;
+      let spots = tokenSpots(board, a);
+      if (cap && spots.length > cap) spots = spots.filter((_, i) => i % Math.ceil(spots.length / cap) === 0);
+      for (const sk of spots) {
+        const gain = evalB(withToken(board, sk, a, owner)) - base;
         if (gain > bestGain) bestGain = gain;
       }
       total += bestGain;
@@ -294,19 +365,21 @@
     const cache = {};
     const seasonIdx = Math.min(3, Math.floor(p.turns / SV.SEASON_LEN));
     const seasonW = lvl === 'easy' ? 0.3 : 0.25 + 0.15 * ((p.turns % SV.SEASON_LEN) + 1);
-    const open = (g.sightings || []).filter((sk) => !g.claims[sk].some((c) => c.p === g.current));
+    const me = g.current, sh = !!g.shared;
+    const evalB = (b) => evalFor(g, b, me);
+    const open = (g.sightings || []).filter((sk) => (sh ? !g.claims[sk].length : !g.claims[sk].some((c) => c.p === me)));
     for (const [ti, ki, cost] of options) {
       const tile = g.market[ti].tile, animal = g.market[ki].token;
       const placements = cache[ti] || (cache[ti] = rankPlacements(p.board, tile, K));
       for (const pl of placements) {
-        const b = withTile(p.board, pl.k, tile, pl.rot);
+        const b = withTile(p.board, pl.k, tile, pl.rot, me);
         const choices = [{ tokenKey: null, board: b, badge: 0 }];
-        for (const sk of tokenSpots(b, animal)) choices.push({ tokenKey: sk, board: withToken(b, sk, animal), badge: isReserve(b[sk]) ? 1 : 0 });
+        for (const sk of tokenSpots(b, animal)) choices.push({ tokenKey: sk, board: withToken(b, sk, animal, me), badge: isReserve(b[sk]) ? 1 : 0 });
         for (const c of choices) {
-          const s = scoreBoard(c.board, cards).total;
+          const s = evalB(c.board);
           let sv = 0;
-          for (const sk of open) if (SV.SIGHTINGS[sk].check(c.board)) sv += (g.claims[sk].length ? 3 : 6);
-          let v = s + sv + seasonW * (g.seasons ? SV.seasonValue(c.board, g.seasons[seasonIdx]).pts : 0) + c.badge * 1.4 - cost * 1.6 + pl.v * 0.02 + future * openSlotValue(c.board) * (c.tokenKey ? 1 : 0.6);
+          for (const sk of open) if (SV.SIGHTINGS[sk].check(c.board)) sv += sh ? SV.SHARED_SIGHT : (g.claims[sk].length ? 3 : 6);
+          let v = s + sv + seasonW * (g.seasons ? SV.seasonValue(c.board, g.seasons[seasonIdx], sh ? me : null).pts : 0) + c.badge * 1.4 - cost * 1.6 + pl.v * 0.02 + future * openSlotValue(c.board) * (c.tokenKey ? 1 : 0.6);
           if (lvl === 'easy') v += nextRand(g) * 6;
           cands.push({ v, s, board: c.board, tileIdx: ti, tokenIdx: ki, k: pl.k, rot: pl.rot, tokenKey: c.tokenKey });
         }
@@ -317,11 +390,34 @@
       // Look one token ahead: how much could the next animal of each kind add on this board?
       const w = lvl === 'hard' ? 0.45 : 0.3;
       cands = cands.slice(0, lvl === 'hard' ? 14 : 8);
-      for (const c of cands) c.v += w * potential(c.board, cards, c.s);
+      for (const c of cands) c.v += w * potential(c.board, evalB, c.s, me, sh ? 10 : 0);
+      cands.sort((a, b) => b.v - a.v);
+    }
+    // Predator's Chase: a settled lion/leopard may push a rival animal away.
+    if (sh && lvl !== 'easy') {
+      for (const c of cands.slice(0, 6)) {
+        c.chase = bestChase(g, c.board, c.tokenKey, me, evalB, c.s);
+        if (c.chase) c.v += c.chase.gain;
+      }
       cands.sort((a, b) => b.v - a.v);
     }
     const best = cands[0];
     delete best.board;
+    return best;
+  }
+  /** Best chase after settling at key k on board b (or null when none helps). */
+  function bestChase(g, b, k, me, evalB, base) {
+    if (!k || !PREDATORS.includes(b[k].token)) return null;
+    let best = null;
+    for (const n of neighborKeys(k)) {
+      const t = b[n];
+      if (!t || !t.token || PREDATORS.includes(t.token) || t.tb == null || t.tb === me || t.tb < 0) continue;
+      for (const to of tokenSpots(b, t.token)) {
+        if (SV.hexDistance(to, n) > 2) continue;
+        const gain = evalB(withMove(b, n, to)) - base;
+        if (gain > 0.4 && (!best || gain > best.gain)) best = { from: n, to, gain };
+      }
+    }
     return best;
   }
   /** Should the bot take the free three-of-a-kind wipe? */
@@ -337,15 +433,17 @@
     const plan = planBotTurn(g);
     choose(g, plan.tileIdx, plan.tokenIdx);
     placeTile(g, plan.k, plan.rot);
-    if (plan.tokenKey && tokenSpots(g.players[g.current].board, g.ts.token).includes(plan.tokenKey)) placeToken(g, plan.tokenKey);
-    else discardToken(g);
+    if (plan.tokenKey && tokenSpots(g.players[g.current].board, g.ts.token).includes(plan.tokenKey)) {
+      placeToken(g, plan.tokenKey);
+      if (g.phase === 'chase') { if (!(plan.chase && doChase(g, plan.chase.from, plan.chase.to))) skipChase(g); }
+    } else discardToken(g);
     return plan;
   }
 
   Object.assign(SV, {
     TURNS, PLAYER_COLORS, createGame, overpopAnimal, doOverpopWipe, badgeCull, restartTurn, choose, openSpots,
     tokenSpots, relocate, relocateSpots, placeTile, placeToken, discardToken, planBotTurn, botWantsOverpop, playBotTurn, marketCounts,
-    withTile, withToken, matchingEdges,
+    withTile, withToken, withMove, matchingEdges, linkShared, evalFor, chaseOptions, doChase, skipChase, PREDATORS,
   });
   if (typeof module !== 'undefined' && module.exports) module.exports = SV;
 })(typeof window !== 'undefined' ? window : globalThis);
