@@ -26,45 +26,46 @@
     <div class="sky"><div class="sun"></div></div>
     <div id="landscape"></div>
     <div class="title-card">
-      <div class="eyebrow">A South African safari of tiles &amp; tokens</div>
+      <div class="eyebrow" data-i18n="title.eyebrow">A South African safari of tiles &amp; tokens</div>
       <h1 class="logo">Bush<span>veld</span></h1>
-      <p class="tagline">Build a thriving reserve from savanna, fynbos, Karoo, forest and wetland — and give the Big Five a home.</p>
+      <p class="tagline" data-i18n="title.tagline">Build a thriving reserve from savanna, fynbos, Karoo, forest and wetland — and give the Big Five a home.</p>
       <div class="title-buttons">
-        <button class="btn primary big" data-act="new">New Safari</button>
-        <button class="btn big ghost" data-act="continue" id="btn-continue" hidden>Continue</button>
-        <button class="btn big ghost" data-act="quick">Quick Solo</button>
-        <button class="btn big ghost" data-act="rules">How to Play</button>
+        <button class="btn primary big" data-act="new" data-i18n="title.new">New Safari</button>
+        <button class="btn big ghost" data-act="continue" id="btn-continue" data-i18n="title.continue" hidden>Continue</button>
+        <button class="btn big ghost" data-act="quick" data-i18n="title.quick">Quick Solo</button>
+        <button class="btn big ghost" data-act="rules" data-i18n="title.rules">How to Play</button>
       </div>
       <div class="best" id="title-best"></div>
     </div>
+    <div class="lang-switch" role="group" aria-label="Language / Taal"><button data-lang="en">EN</button><button data-lang="nl">NL</button></div>
   </section>
 
   <!-- SETUP -->
   <section id="screen-setup" class="screen">
     <div class="setup-wrap">
       <header class="setup-head">
-        <button class="btn ghost" data-act="home">← Back</button>
-        <h2>Plan your safari</h2>
+        <button class="btn ghost" data-act="home" data-i18n="setup.back">← Back</button>
+        <h2 data-i18n="setup.title">Plan your safari</h2>
         <span></span>
       </header>
       <div class="setup-grid">
         <div class="panel">
-          <h3>Rangers</h3>
+          <h3 data-i18n="setup.rangers">Rangers</h3>
           <div id="setup-players"></div>
-          <button class="btn ghost small" id="add-player">+ Add ranger</button>
-          <p class="hint">1–4 players. Mix humans (pass-and-play) and bots.</p>
-          <h3 class="mode-h">Reserve</h3>
+          <button class="btn ghost small" id="add-player" data-i18n="setup.add">+ Add ranger</button>
+          <p class="hint" data-i18n="setup.hint">1–4 players. Mix humans (pass-and-play) and bots.</p>
+          <h3 class="mode-h" data-i18n="setup.reserve">Reserve</h3>
           <div id="setup-mode" class="mode-pick"></div>
         </div>
         <div class="panel">
-          <h3>Wildlife cards <button class="btn ghost small" id="rand-cards">🎲 Randomise</button></h3>
+          <h3><span data-i18n="setup.cards">Wildlife cards</span> <button class="btn ghost small" id="rand-cards" data-i18n="setup.random">🎲 Randomise</button></h3>
           <div id="setup-cards"></div>
         </div>
       </div>
       <div class="setup-foot">
-        <label class="check"><input type="checkbox" id="opt-fast"> Fast bots</label>
-        <label class="check"><input type="checkbox" id="opt-hints" checked> Show point previews</label>
-        <button class="btn primary big" id="start-game">Begin the safari →</button>
+        <label class="check"><input type="checkbox" id="opt-fast"> <span data-i18n="setup.fast">Fast bots</span></label>
+        <label class="check"><input type="checkbox" id="opt-hints" checked> <span data-i18n="setup.hints">Show point previews</span></label>
+        <button class="btn primary big" id="start-game" data-i18n="setup.start">Begin the safari →</button>
       </div>
     </div>
   </section>
@@ -72,25 +73,25 @@
   <!-- GAME -->
   <section id="screen-game" class="screen">
     <header class="topbar">
-      <button class="logo-sm" data-act="menu" title="Menu">Bush<span>veld</span></button>
+      <button class="logo-sm" data-act="menu" data-i18n-title="game.menu" title="Menu">Bush<span>veld</span></button>
       <div id="players-bar" class="players-bar"></div>
       <div class="top-actions">
         <span id="bag-info" class="bag-info"></span>
-        <button class="icon-btn" data-act="rules" title="How to play">?</button>
-        <button class="icon-btn" data-act="sound" id="btn-sound" title="Sound">🔊</button>
-        <button class="icon-btn" data-act="menu" title="Menu">☰</button>
+        <button class="icon-btn" data-act="rules" data-i18n-title="game.rules" title="How to play">?</button>
+        <button class="icon-btn" data-act="sound" id="btn-sound" data-i18n-title="game.sound" title="Sound">🔊</button>
+        <button class="icon-btn" data-act="menu" data-i18n-title="game.menu" title="Menu">☰</button>
       </div>
     </header>
     <aside class="market-panel">
-      <div class="panel-title"><span>The Waterhole</span><small>choose a tile + animal</small></div>
+      <div class="panel-title"><span data-i18n="game.waterhole">The Waterhole</span><small data-i18n="game.waterholeSub">choose a tile + animal</small></div>
       <div id="overpop" class="overpop" hidden></div>
       <div id="market" class="market"></div>
       <div class="ranger">
         <div class="badges" id="badge-count"></div>
         <div class="ranger-btns">
-          <button class="btn small" id="btn-pick" title="Spend a Ranger badge: take any tile with any animal">🎯 Any pair</button>
-          <button class="btn small" id="btn-cull" title="Spend a Ranger badge: replace any animals at the waterhole">♻️ Refresh</button>
-          <button class="btn small" id="btn-move" title="Spend a Ranger badge: move one of your animals to another tile">🔀 Move</button>
+          <button class="btn small" id="btn-pick" data-i18n-title="btn.anyPairTip" title="Spend a Ranger badge: take any tile with any animal">🎯 Any pair</button>
+          <button class="btn small" id="btn-cull" data-i18n-title="btn.refreshTip" title="Spend a Ranger badge: replace any animals at the waterhole">♻️ Refresh</button>
+          <button class="btn small" id="btn-move" data-i18n-title="btn.moveTip" title="Spend a Ranger badge: move an animal to another tile">🔀 Move</button>
         </div>
       </div>
     </aside>
@@ -100,15 +101,15 @@
       <button class="season-chip" id="season-chip" data-h="" hidden></button>
       <button class="hl-pill" id="hl-pill" hidden></button>
       <div class="board-tools">
-        <button class="icon-btn" data-act="zoom-in" title="Zoom in">+</button>
-        <button class="icon-btn" data-act="zoom-out" title="Zoom out">−</button>
-        <button class="icon-btn" data-act="fit" title="Fit board">⤢</button>
+        <button class="icon-btn" data-act="zoom-in" data-i18n-title="game.zoomIn" title="Zoom in">+</button>
+        <button class="icon-btn" data-act="zoom-out" data-i18n-title="game.zoomOut" title="Zoom out">−</button>
+        <button class="icon-btn" data-act="fit" data-i18n-title="game.fit" title="Fit board">⤢</button>
       </div>
       <div class="action-bar" id="action-bar"></div>
       <div id="floaters"></div>
     </main>
     <aside class="side-panel" id="side-panel">
-      <div class="panel-title"><span id="side-title">Field Guide</span><small id="side-sub"></small></div>
+      <div class="panel-title"><span id="side-title" data-i18n="game.guide">Field Guide</span><small id="side-sub"></small></div>
       <div class="score-total" id="score-total"></div>
       <div id="cards-list" class="cards-list"></div>
       <div id="season-box" class="season-box"></div>
@@ -116,7 +117,7 @@
       <div id="habitats-list" class="habitats-list"></div>
       <div class="fact" id="fact"></div>
     </aside>
-    <button class="side-toggle" id="side-toggle" title="Scores">📖</button>
+    <button class="side-toggle" id="side-toggle" data-i18n-title="game.scores" title="Scores">📖</button>
   </section>
 
   <div id="modal" class="modal" hidden><div class="modal-card" id="modal-card"></div></div>
@@ -124,6 +125,7 @@
   <div id="coach" class="coach" hidden></div>
 
   <script src="js/core.js"></script>
+  <script src="js/i18n.js"></script>
   <script src="js/engine.js"></script>
   <script src="js/art.js"></script>
   <script src="js/sound.js"></script>

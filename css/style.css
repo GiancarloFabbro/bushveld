@@ -463,3 +463,10 @@ body.touch .kbd, body.touch .hov { display: none; } body.touch .tap { display: i
   .toasts { top: 112px; bottom: auto; flex-direction: column; }
 }
 .tdot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; vertical-align: -1px; margin-right: 4px; border: 2px solid #fff6; }
+
+/* language switch */
+.lang-switch { position: absolute; top: calc(14px + env(safe-area-inset-top)); right: calc(14px + env(safe-area-inset-right)); z-index: 5; display: flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; background: rgba(29, 18, 10, .7); }
+.lang-switch button, .menu-lang button { background: none; border: none; color: var(--muted); font: inherit; font-weight: 800; padding: 6px 12px; cursor: pointer; letter-spacing: .04em; }
+.lang-switch button.on, .menu-lang button.on { background: var(--accent); color: #2a1708; }
+.menu-lang { display: flex; align-items: center; gap: 10px; color: var(--muted); }
+.menu-lang .seg { display: flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; }

@@ -9,8 +9,8 @@
   const SAVE_KEY = 'bushveld.save.v2', SETUP_KEY = 'bushveld.setup.v2', BEST_KEY = 'bushveld.best.v2';
   const BOT_NAMES = ['Thandi', 'Sipho', 'Anika', 'Pieter', 'Lerato', 'Kagiso', 'Zanele', 'Johan', 'Naledi', 'Ruan'];
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
-  const an = (w) => (/^[aeiou]/i.test(w) ? 'an ' : 'a ') + w.toLowerCase();
-  const poss = (n) => (n.trim().toLowerCase() === 'you' ? 'Your' : n + '’s');
+  const L = SV.I18N, t = L.t, tn = L.tn, an = L.an, poss = L.poss, isYou = L.isYou;
+  const nameOf = (p) => (isYou(p.name) ? t('you') : p.name);
   const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const store = {
     get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
@@ -39,7 +39,7 @@
     const saved = store.get(SAVE_KEY, null);
     $('#btn-continue').hidden = !(saved && saved.G && !saved.G.finished);
     const best = store.get(BEST_KEY, null);
-    $('#title-best').textContent = best ? `Best solo reserve: ${best.score} pts — ${best.title}` : '';
+    $('#title-best').textContent = best ? t('title.best', { score: best.score, title: SV.soloRank(best.score).title }) : '';
   }
 
   // ================================================================ toasts, modal, floaters
@@ -85,7 +85,7 @@
   // ================================================================ setup screen
   function defaultSetup() {
     return {
-      players: [{ name: 'You', type: 'human', level: 'normal' }, { name: 'Thandi', type: 'bot', level: 'normal' }],
+      players: [{ name: t('you'), type: 'human', level: 'normal' }, { name: 'Thandi', type: 'bot', level: 'normal' }],
       cards: { lion: 'A', elephant: 'A', rhino: 'A', leopard: 'A', buffalo: 'A' },
       fast: false, hints: true, shared: false,
     };
@@ -96,17 +96,18 @@
   };
   function renderSetup() {
     const s = ui.setup;
+    s.players.forEach((p) => { if (p.type === 'human' && isYou(p.name)) p.name = t('you'); });
     $('#setup-players').innerHTML = s.players.map((p, i) => `
       <div class="p-row">
         <span class="dot" style="background:${SV.PLAYER_COLORS[i]}"></span>
-        <input data-i="${i}" class="p-name" maxlength="14" value="${esc(p.name)}" aria-label="Name">
-        <select data-i="${i}" class="p-type" aria-label="Player type">
-          <option value="human" ${p.type === 'human' ? 'selected' : ''}>🧑 Human</option>
-          <option value="bot:easy" ${p.type === 'bot' && p.level === 'easy' ? 'selected' : ''}>🤖 Bot · Easy</option>
-          <option value="bot:normal" ${p.type === 'bot' && p.level === 'normal' ? 'selected' : ''}>🤖 Bot · Normal</option>
-          <option value="bot:hard" ${p.type === 'bot' && p.level === 'hard' ? 'selected' : ''}>🤖 Bot · Hard</option>
+        <input data-i="${i}" class="p-name" maxlength="14" value="${esc(p.name)}" aria-label="${t('setup.name')}">
+        <select data-i="${i}" class="p-type" aria-label="${t('setup.type')}">
+          <option value="human" ${p.type === 'human' ? 'selected' : ''}>${t('setup.human')}</option>
+          <option value="bot:easy" ${p.type === 'bot' && p.level === 'easy' ? 'selected' : ''}>${t('setup.bot', { lvl: t('lvl.easy') })}</option>
+          <option value="bot:normal" ${p.type === 'bot' && p.level === 'normal' ? 'selected' : ''}>${t('setup.bot', { lvl: t('lvl.normal') })}</option>
+          <option value="bot:hard" ${p.type === 'bot' && p.level === 'hard' ? 'selected' : ''}>${t('setup.bot', { lvl: t('lvl.hard') })}</option>
         </select>
-        <button class="x" data-rm="${i}" ${s.players.length < 2 ? 'disabled' : ''} title="Remove">✕</button>
+        <button class="x" data-rm="${i}" ${s.players.length < 2 ? 'disabled' : ''} title="${t('setup.remove')}">✕</button>
       </div>`).join('');
     $('#add-player').disabled = s.players.length >= 4;
     $('#setup-cards').innerHTML = ANIMAL_KEYS.map((a) => `
@@ -120,9 +121,9 @@
     const canShare = s.players.length > 1;
     if (!canShare) s.shared = false;
     $('#setup-mode').innerHTML = [
-      [false, 'own', 'Own reserves', 'Each ranger builds a private reserve. The classic race.'],
-      [true, 'shared', 'Shared reserve', 'Everyone builds one reserve together. Herds are shared, predators chase, and badges can move rivals’ animals.'],
-    ].map(([v, ic, t, d]) => `<button class="opt ${!!s.shared === v ? 'sel' : ''}" data-shared="${v ? 1 : 0}" ${v && !canShare ? 'disabled' : ''}>${MODE_ICONS[ic]}<div><b>${t}</b><span>${d}${v && !canShare ? ' Needs 2+ rangers.' : ''}</span></div></button>`).join('');
+      [false, 'own', t('mode.own'), t('mode.ownDesc')],
+      [true, 'shared', t('mode.shared'), t('mode.sharedDesc')],
+    ].map(([v, ic, t, d]) => `<button class="opt ${!!s.shared === v ? 'sel' : ''}" data-shared="${v ? 1 : 0}" ${v && !canShare ? 'disabled' : ''}>${MODE_ICONS[ic]}<div><b>${t}</b><span>${d}${v && !canShare ? t('mode.needs') : ''}</span></div></button>`).join('');
     $('#opt-fast').checked = !!s.fast;
     $('#opt-hints').checked = s.hints !== false;
   }
@@ -132,11 +133,11 @@
   $('#setup-players').addEventListener('change', (e) => {
     if (e.target.classList.contains('p-type')) {
       const p = ui.setup.players[+e.target.dataset.i];
-      const [t, l] = e.target.value.split(':');
+      const [t, l] = e.target.value.split(':'); // eslint-disable-line no-shadow
       const wasBot = p.type === 'bot';
       p.type = t; p.level = l || 'normal';
-      if (t === 'bot' && !wasBot && /^(You|Player \d)$/.test(p.name)) p.name = pickBotName();
-      if (t === 'human' && wasBot) p.name = 'Player ' + (+e.target.dataset.i + 1);
+      if (t === 'bot' && !wasBot && (isYou(p.name) || /^(Player|Speler) \d$/.test(p.name))) p.name = pickBotName();
+      if (t === 'human' && wasBot) p.name = L.t('player', { n: +e.target.dataset.i + 1 });
       renderSetup();
     }
   });
@@ -170,7 +171,7 @@
   $('#opt-fast').addEventListener('change', (e) => (ui.setup.fast = e.target.checked));
   $('#opt-hints').addEventListener('change', (e) => (ui.setup.hints = e.target.checked));
   $('#start-game').addEventListener('click', () => {
-    ui.setup.players.forEach((p, i) => { if (!p.name.trim()) p.name = p.type === 'bot' ? pickBotName() : 'Player ' + (i + 1); });
+    ui.setup.players.forEach((p, i) => { if (!p.name.trim()) p.name = p.type === 'bot' ? pickBotName() : t('player', { n: i + 1 }); });
     store.set(SETUP_KEY, ui.setup);
     startGame(ui.setup);
   });
@@ -185,8 +186,8 @@
     Sound.play('drum');
     requestAnimationFrame(() => { fit(); render(); });
     const solo = G.players.length === 1;
-    if (G.shared) toast('One reserve, shared by all. Lead the herds — and keep an eye on the predators.');
-    else toast(solo ? 'Welcome, ranger. 20 turns to build the finest reserve in the land.' : `Safari begins! ${G.players[G.current].name.trim().toLowerCase() === 'you' ? 'You go' : esc(G.players[G.current].name) + ' goes'} first.`);
+    if (G.shared) toast(t('start.shared'));
+    else toast(solo ? t('start.solo') : isYou(cur().name) ? t('start.you') : t('start.other', { name: esc(cur().name) }));
     save();
     if (cur().type === 'bot') runBot();
   }
@@ -221,7 +222,7 @@
     else if (act === 'continue') resume();
     else if (act === 'quick') {
       const cards = {}; ANIMAL_KEYS.forEach((a) => (cards[a] = 'ABC'[Math.floor(Math.random() * 3)]));
-      startGame({ players: [{ name: 'You', type: 'human' }], cards, hints: true });
+      startGame({ players: [{ name: t('you'), type: 'human' }], cards, hints: true });
     }
     else if (act === 'rules') showRules();
     else if (act === 'home') show('screen-title');
@@ -265,11 +266,11 @@
     $('#players-bar').innerHTML = G.players.map((p, i) => {
       const sc = liveScore(i).total;
       const cls = (i === G.current && !G.finished ? ' current' : '') + (i === ui.view ? ' is-viewing' : '');
-      return `<button class="pchip${cls}" data-view="${i}" title="${G.shared ? 'See ' + esc(poss(p.name)) + ' scores' : 'View ' + esc(p.name) + '’s reserve'}">
+      return `<button class="pchip${cls}" data-view="${i}" title="${t(G.shared ? 'top.seeScores' : 'top.viewReserve', { poss: esc(poss(p.name)) })}">
         <span class="av" style="background:${p.color}">${p.type === 'bot' ? '🤖' : esc(p.name.trim()[0] || '?').toUpperCase()}</span>
-        <span class="nm">${esc(p.name)}</span><span class="sc">${sc}</span><span class="tn">${Math.min(p.turns + (i === G.current && !G.finished ? 1 : 0), G.turnsPerPlayer)}/${G.turnsPerPlayer}</span></button>`;
+        <span class="nm">${esc(nameOf(p))}</span><span class="sc">${sc}</span><span class="tn">${Math.min(p.turns + (i === G.current && !G.finished ? 1 : 0), G.turnsPerPlayer)}/${G.turnsPerPlayer}</span></button>`;
     }).join('');
-    $('#bag-info').textContent = `${G.tileBag.length} tiles in the bag`;
+    $('#bag-info').textContent = t('top.bag', { n: G.tileBag.length });
   }
   $('#players-bar').addEventListener('click', (e) => {
     const c = e.target.closest('[data-view]');
@@ -313,18 +314,18 @@
       const tcls = (mode === 'pick' && ui.pickTile === i ? ' picked' : '') + (ui.botPick && ui.botPick.tileIdx === i ? ' picked' : '');
       const kcls = (mode === 'pick' && ui.pickToken === i ? ' picked' : '') + (mode === 'cull' && ui.cull.has(i) ? ' culled' : '') +
         (crowd && m.token === crowd ? ' crowd' : '') + (ui.botPick && ui.botPick.tokenIdx === i ? ' picked' : '');
-      return `<div class="pair${cls}" data-i="${i}" title="${mine ? 'Press ' + (i + 1) : ''}">
+      return `<div class="pair${cls}" data-i="${i}" title="${mine ? t('mk.press', { n: i + 1 }) : ''}">
         <div class="t${tcls}" data-t="${i}">${m.tile ? SV.tileSVG(m.tile) : ''}</div>
         <div class="k${kcls}" data-k="${i}">${m.token ? SV.tokenSVG(m.token) : ''}</div></div>`;
     }).join('');
     const ov = $('#overpop');
     if (crowd && !mode) {
       ov.hidden = false;
-      ov.innerHTML = `Three <b>${ANIMALS[crowd].plural}</b> crowd the waterhole. Shoo them away for free?
-        <div class="btns"><button class="btn small primary" id="ov-yes">Replace them</button><button class="btn small ghost" id="ov-no">Keep</button></div>`;
+      ov.innerHTML = `${t('mk.crowd', { plural: ANIMALS[crowd].plural.toLowerCase() })}
+        <div class="btns"><button class="btn small primary" id="ov-yes">${t('mk.replace')}</button><button class="btn small ghost" id="ov-no">${t('mk.keep')}</button></div>`;
     } else ov.hidden = true;
     const p = G.players[isMyTurn() ? G.current : ui.view];
-    $('#badge-count').innerHTML = `<span class="lbl">Ranger badges</span>` + (p.badges ? Array.from({ length: p.badges }, () => shieldSVG()).join('') : '<span class="lbl">none yet — fill Reserve tiles</span>');
+    $('#badge-count').innerHTML = `<span class="lbl">${t('mk.badges')}</span>` + (p.badges ? Array.from({ length: p.badges }, () => shieldSVG()).join('') : `<span class="lbl">${t('mk.noBadges')}</span>`);
     const canSpend = mine && cur().badges > 0;
     $('#btn-pick').disabled = !canSpend && mode !== 'pick';
     $('#btn-cull').disabled = !canSpend && mode !== 'cull';
@@ -335,7 +336,7 @@
   }
 
   document.querySelector('.market-panel').addEventListener('click', (e) => {
-    if (e.target.id === 'ov-yes') { SV.doOverpopWipe(G); Sound.play('wipe'); toast('The herd scatters — fresh animals arrive.'); save(); render(); return; }
+    if (e.target.id === 'ov-yes') { SV.doOverpopWipe(G); Sound.play('wipe'); toast(t('mk.scatter')); save(); render(); return; }
     if (e.target.id === 'ov-no') { G.ts.overpopUsed = true; render(); return; }
     if (e.target.closest('#btn-pick')) { setMode(ui.mode === 'pick' ? null : 'pick'); return; }
     if (e.target.closest('#btn-cull')) { setMode(ui.mode === 'cull' ? null : 'cull'); return; }
@@ -367,7 +368,7 @@
     const kEl = $(`#market [data-k="${ki}"]`);
     ui.handRect = kEl ? kEl.getBoundingClientRect() : null;
     if (!SV.choose(G, ti, ki)) { Sound.play('error'); return; }
-    if (ti !== ki) toast(`${shieldSVG()} Ranger badge spent — free pick!`);
+    if (ti !== ki) toast(t('mk.freePick', { shield: shieldSVG() }));
     ui.mode = null; ui.pending = null;
     Sound.play('select');
     ui.view = G.current;
@@ -603,27 +604,27 @@
       chip.hidden = false;
       chip.dataset.h = cs.hab;
       chip.innerHTML = p.turns >= G.turnsPerPlayer
-        ? `${seasonSVG(cs.hab)}<div><b>Seasons complete</b><small>banked <b class="banked">${liveScore(ui.view).seasons}</b> · awaiting the final tally</small></div>`
-        : `${seasonSVG(cs.hab)}<div><b>${SV.SEASONS[cs.hab].name}</b> · <span style="color:${HABITATS[cs.hab].color}">${HABITATS[cs.hab].name}</span><small>${cs.left} turn${cs.left === 1 ? '' : 's'} left · worth <b>${sv}</b> · banked <b class="banked">${liveScore(ui.view).seasons}</b></small></div>`;
+        ? `${seasonSVG(cs.hab)}<div><b>${t('chip.done')}</b><small>${t('chip.banked')} <b class="banked">${liveScore(ui.view).seasons}</b> · ${t('chip.final')}</small></div>`
+        : `${seasonSVG(cs.hab)}<div><b>${SV.SEASONS[cs.hab].name}</b> · <span style="color:${HABITATS[cs.hab].color}">${HABITATS[cs.hab].name}</span><small>${tn('chip.left', cs.left)} · ${t('chip.worth')} <b>${sv}</b> · ${t('chip.banked')} <b class="banked">${liveScore(ui.view).seasons}</b></small></div>`;
       $('#board-wrap').dataset.season = cs.hab;
     } else { chip.hidden = true; delete $('#board-wrap').dataset.season; }
     const pill = $('#hl-pill');
     if (ui.hl) {
       pill.hidden = false;
-      pill.innerHTML = ui.hl.a ? `${SV.iconSVG(ui.hl.a)} ${CARDS[ui.hl.a][G.cards[ui.hl.a]].name} <b>✕</b>` : `${HABITATS[ui.hl.h].name} corridor <b>✕</b>`;
+      pill.innerHTML = ui.hl.a ? `${SV.iconSVG(ui.hl.a)} ${CARDS[ui.hl.a][G.cards[ui.hl.a]].name} <b>✕</b>` : `${t('bd.corridor', { hab: HABITATS[ui.hl.h].name })} <b>✕</b>`;
     } else pill.hidden = true;
     const vw = $('#viewing');
     if (G.shared) {
       // one board for all: the pill only says whose scores are on show when it isn't the active ranger
       if (ui.view !== G.current && !G.finished && cur().type === 'human') {
         vw.hidden = false;
-        vw.innerHTML = `${binoSVG()} ${esc(poss(p.name))} scores <button class="btn small" id="back-mine">Back to ${esc(cur().name)}</button>`;
+        vw.innerHTML = `${binoSVG()} ${t('bd.scoresOf', { poss: esc(poss(p.name)) })} <button class="btn small" id="back-mine">${t('bd.backTo', { name: esc(nameOf(cur())) })}</button>`;
       } else vw.hidden = true;
     } else if (ui.view !== G.current && !G.finished && cur().type === 'human') {
       vw.hidden = false;
-      vw.innerHTML = `${binoSVG()} Viewing ${esc(poss(p.name))} reserve <button class="btn small" id="back-mine">Back to ${esc(cur().name)}</button>`;
+      vw.innerHTML = `${binoSVG()} ${t('bd.viewing', { poss: esc(poss(p.name)) })} <button class="btn small" id="back-mine">${t('bd.backTo', { name: esc(nameOf(cur())) })}</button>`;
     } else if (G.finished || (cur().type === 'bot' && ui.view !== G.current)) {
-      vw.hidden = false; vw.innerHTML = `${esc(poss(p.name))} reserve`;
+      vw.hidden = false; vw.innerHTML = t('bd.reserveOf', { poss: esc(poss(p.name)) });
     } else vw.hidden = true;
   }
   $('#hl-pill').addEventListener('click', () => { ui.hl = null; renderBoard(); });
@@ -699,7 +700,7 @@
         Sound.play('token'); Sound.call(animal);
         render();
         const d = liveScore(G.current).total - before;
-        floater(k, (d > 0 ? '+' : d < 0 ? '' : '±') + d + ' · moved');
+        floater(k, (d > 0 ? '+' : d < 0 ? '' : '±') + d + ' · ' + t('fl.moved'));
         save();
       } else if (p.board[k].token && SV.relocateSpots(p.board, k).length) {
         ui.moveFrom = k; Sound.play('select'); render();
@@ -723,7 +724,7 @@
     ui.chaseFrom = null; ui.last = { token: to };
     Sound.play('wipe'); Sound.call(pred);
     render();
-    floater(to, deltaText(liveScore(pi).total - before, 'chased'));
+    floater(to, deltaText(liveScore(pi).total - before, t('fl.chased')));
     announceEvents();
     afterTurn(pi);
   }
@@ -766,7 +767,7 @@
     ensureVisible();
     render();
     coachTick();
-    if (!SV.tokenSpots(cur().board, G.ts.token).length) toast(`No tile has room for this ${ANIMALS[G.ts.token].name.toLowerCase()} — release it back to the wild.`);
+    if (!SV.tokenSpots(cur().board, G.ts.token).length) toast(t('tk.noRoom', { animal: ANIMALS[G.ts.token].name.toLowerCase(), an: an(ANIMALS[G.ts.token].name) }));
   }
   /** Which card gained most from a placement — for "+5 · Pride" style floaters. */
   function bestGain(before, after) {
@@ -821,14 +822,14 @@
     Sound.play('token'); Sound.call(animal);
     if (res.chase) {
       // Predator's Chase: the turn waits for the player to chase a rival animal or skip
-      if (res.badge) { Sound.play('badge'); toast(`${shieldSVG()} Reserve filled — Ranger badge earned!`); }
+      if (res.badge) { Sound.play('badge'); toast(t('tk.badge', { shield: shieldSVG() })); }
       render();
       floater(k, deltaText(after - before, bestGain(beforeS, afterS)));
-      toast(`${SV.iconSVG(animal)} Your ${ANIMALS[animal].name.toLowerCase()} can chase a rival’s animal away — tap one, or skip.`);
+      toast(t('tk.canChase', { icon: SV.iconSVG(animal), animal: ANIMALS[animal].name.toLowerCase() }));
       return;
     }
     const evDelay = announceEvents();
-    if (res.badge) setTimeout(() => { Sound.play('badge'); toast(`${shieldSVG()} Reserve filled — Ranger badge earned!`); }, evDelay ? evDelay + 200 : 180);
+    if (res.badge) setTimeout(() => { Sound.play('badge'); toast(t('tk.badge', { shield: shieldSVG() })); }, evDelay ? evDelay + 200 : 180);
     render();
     floater(k, deltaText(after - before, bestGain(beforeS, afterS)));
     if (!evDelay) maybeFact(animal);
@@ -847,24 +848,24 @@
     let delay = 0;
     for (const ev of G.events || []) {
       const who = G.players[ev.player];
-      const nm = esc(who.name.trim().toLowerCase() === 'you' ? 'You' : who.name);
+      const nm = esc(nameOf(who));
       const showBig = ui.view === ev.player || who.type === 'human';
       if (ev.type === 'chase') {
         const vic = G.players[ev.owner];
-        if (ev.player !== ui.view) toast(`${SV.iconSVG(ev.animal)} ${nm} chased ${ev.owner === ui.view ? 'your' : esc(poss(vic.name))} ${ANIMALS[ev.animal].name.toLowerCase()} away!`);
+        if (ev.player !== ui.view) toast(t('ev.chased', { icon: SV.iconSVG(ev.animal), nm, whose: ev.owner === ui.view ? t('ev.your') : esc(poss(vic.name)), animal: ANIMALS[ev.animal].name.toLowerCase() }));
         continue;
       }
       if (ev.type === 'sighting') {
         const S = SV.SIGHTINGS[ev.key];
         later(() => {
-          if (showBig) { banner(`${binoSVG()} Sighting!`, `${nm} — ${S.name} <b>+${ev.pts}</b>`); Sound.play('sighting'); }
-          else toast(`${binoSVG()} ${nm} spotted <b>${S.name}</b> (+${ev.pts})`);
+          if (showBig) { banner(t('ev.sighting', { bino: binoSVG() }), `${nm} — ${S.name} <b>+${ev.pts}</b>`); Sound.play('sighting'); }
+          else toast(t('ev.spotted', { bino: binoSVG(), nm, name: S.name, pts: ev.pts }));
         }, delay);
         delay += 1400;
       } else if (ev.type === 'season') {
         const se = SV.SEASONS[ev.hab], h = HABITATS[ev.hab];
         later(() => {
-          if (showBig) { flashSeasonChip(ev.pts); banner(`${seasonSVG(ev.hab)} ${se.name} ends`, `${nm}: <b>+${ev.pts}</b> for animals in the ${h.name} corridor`, 'banner-season'); Sound.play('swell'); Sound.call(ANIMAL_KEYS[(ev.season * 3 + ev.pts) % 5]); }
+          if (showBig) { flashSeasonChip(ev.pts); banner(t('ev.seasonEnds', { icon: seasonSVG(ev.hab), season: se.name }), t('ev.seasonSub', { nm, pts: ev.pts, hab: h.name }), 'banner-season'); Sound.play('swell'); Sound.call(ANIMAL_KEYS[(ev.season * 3 + ev.pts) % 5]); }
           else toast(`${seasonSVG(ev.hab)} ${nm}: ${se.name} <b>+${ev.pts}</b>`);
         }, delay);
         delay += 1400;
@@ -912,7 +913,7 @@
   function maybeFact(animal) {
     if (ui.seenFacts[animal]) return;
     ui.seenFacts[animal] = true;
-    setTimeout(() => toast(`<b>${SV.iconSVG(animal)} Field note:</b> ${ANIMALS[animal].fact}`, 'fact-t'), 700);
+    setTimeout(() => toast(`<b>${SV.iconSVG(animal)} ${t('ev.fieldNote')}</b> ${ANIMALS[animal].fact}`, 'fact-t'), 700);
   }
 
   async function afterTurn(prev) {
@@ -931,7 +932,7 @@
     if (cur().type === 'bot') { runBot(); return; }
     const humans = G.players.filter((p) => p.type === 'human').length;
     if (humans > 1 && G.current !== prev) {
-      toast(`<span class="tdot" style="background:${cur().color}"></span> ${esc(poss(cur().name))} turn`);
+      toast(t('ev.turn', { dot: `<span class="tdot" style="background:${cur().color}"></span>`, poss: esc(poss(cur().name)) }));
       Sound.play('turn');
     }
     if (ui.view !== G.current) { ui.view = G.current; fit(); }
@@ -959,7 +960,7 @@
     if (!alive()) return;
     if (SV.botWantsOverpop(G)) {
       SV.doOverpopWipe(G); Sound.play('wipe');
-      toast(`${esc(bot.name)} scatters a crowded herd at the waterhole`);
+      toast(t('bot.scatter', { name: esc(bot.name) }));
       render(); await wait(d); if (!alive()) return;
     }
     await wait(30);
@@ -971,7 +972,7 @@
     const beforeS = scoreOf(bot.board, idx);
     const before = beforeS.total + bot.badges;
     SV.choose(G, plan.tileIdx, plan.tokenIdx);
-    if (plan.tileIdx !== plan.tokenIdx) toast(`${esc(bot.name)} spends a Ranger badge on a free pick`);
+    if (plan.tileIdx !== plan.tokenIdx) toast(t('bot.freePick', { name: esc(bot.name) }));
     ui.botPick = null;
     const cBefore = corridorSizes(bot.board);
     SV.placeTile(G, plan.k, plan.rot);
@@ -989,7 +990,7 @@
       const afterS = scoreOf(bot.board, idx);
       const dd = afterS.total + bot.badges - before;
       if (ui.view === idx) floater(plan.tokenKey, deltaText(dd, bestGain(beforeS, afterS)));
-      else toast(`${SV.iconSVG(animal)} ${esc(bot.name)} settled ${an(ANIMALS[animal].name)} <b>${deltaText(dd)}</b>`);
+      else toast(t('bot.settled', { icon: SV.iconSVG(animal), name: esc(bot.name), an: an(ANIMALS[animal].name), d: deltaText(dd) }));
       if (G.phase === 'chase') {
         await wait(d); if (!alive()) return;
         const c = plan.chase;
@@ -1001,7 +1002,7 @@
       }
     } else {
       SV.discardToken(G); ui.last = {}; render();
-      if (ui.view !== idx) toast(`${esc(bot.name)} released ${an(ANIMALS[animal].name)}`);
+      if (ui.view !== idx) toast(t('bot.released', { name: esc(bot.name), an: an(ANIMALS[animal].name) }));
     }
     announceEvents();
     await wait(d * 1.2);
@@ -1016,34 +1017,34 @@
     bar.className = 'action-bar';
     if (!G) return;
     if (G.finished) {
-      bar.innerHTML = `<div class="msg">The safari is over</div><div class="btns"><button class="btn primary small" id="ab-results">See results</button></div>`;
+      bar.innerHTML = `<div class="msg">${t('ab.over')}</div><div class="btns"><button class="btn primary small" id="ab-results">${t('ab.results')}</button></div>`;
       return;
     }
     const p = cur();
     if (p.type === 'bot') {
       bar.classList.add('bot');
-      bar.innerHTML = `<div class="spinner"></div><div class="msg">${esc(p.name)} is tracking…<small>Bot · ${p.level}</small></div>`;
+      bar.innerHTML = `<div class="spinner"></div><div class="msg">${t('ab.tracking', { name: esc(p.name) })}<small>${t('ab.bot', { lvl: t('lvl.' + p.level) })}</small></div>`;
       return;
     }
     if (ui.view !== G.current) {
-      bar.innerHTML = `<div class="msg">It's ${esc(poss(p.name))} turn</div><div class="btns"><button class="btn small primary" id="back-mine2">Go to board</button></div>`;
+      bar.innerHTML = `<div class="msg">${t('ab.theirTurn', { poss: esc(poss(p.name)) })}</div><div class="btns"><button class="btn small primary" id="back-mine2">${t('ab.goBoard')}</button></div>`;
       return;
     }
-    const restart = `<button class="btn small ghost" id="ab-restart" title="Undo everything this turn">↶ Undo</button>`;
+    const restart = `<button class="btn small ghost" id="ab-restart" title="${t('ab.undoTip')}">${t('ab.undo')}</button>`;
     if (G.phase === 'choose') {
       if (ui.mode === 'pick') {
-        bar.innerHTML = `<span class="step">1</span><div class="msg">Free pick: tap any tile, then any animal<small>Costs 1 Ranger badge</small></div><div class="btns"><button class="btn small ghost" id="ab-cancel">Cancel</button></div>`;
+        bar.innerHTML = `<span class="step">1</span><div class="msg">${t('ab.pick')}<small>${t('ab.costs')}</small></div><div class="btns"><button class="btn small ghost" id="ab-cancel">${t('ab.cancel')}</button></div>`;
       } else if (ui.mode === 'move') {
-        bar.innerHTML = `<span class="step">★</span><div class="msg">${ui.moveFrom ? 'Now tap a glowing tile to move it there' : G.shared ? 'Tap any animal — yours or a rival’s — to move it' : 'Tap one of your animals to relocate'}<small>Costs 1 Ranger badge · no badge from the new tile</small></div><div class="btns"><button class="btn small ghost" id="ab-cancel">Cancel</button></div>`;
+        bar.innerHTML = `<span class="step">★</span><div class="msg">${t(ui.moveFrom ? 'ab.moveTo' : G.shared ? 'ab.moveAny' : 'ab.moveOwn')}<small>${t('ab.moveCost')}</small></div><div class="btns"><button class="btn small ghost" id="ab-cancel">${t('ab.cancel')}</button></div>`;
       } else if (ui.mode === 'cull') {
-        bar.innerHTML = `<span class="step">1</span><div class="msg">Tap the animals you want to replace<small>Costs 1 Ranger badge</small></div><div class="btns"><button class="btn small primary" id="ab-cull" ${ui.cull.size ? '' : 'disabled'}>Replace ${ui.cull.size || ''}</button><button class="btn small ghost" id="ab-cancel">Cancel</button></div>`;
+        bar.innerHTML = `<span class="step">1</span><div class="msg">${t('ab.cull')}<small>${t('ab.costs')}</small></div><div class="btns"><button class="btn small primary" id="ab-cull" ${ui.cull.size ? '' : 'disabled'}>${t('ab.cullBtn', { n: ui.cull.size || '' })}</button><button class="btn small ghost" id="ab-cancel">${t('ab.cancel')}</button></div>`;
       } else {
-        bar.innerHTML = `<span class="step">1</span><div class="msg">Choose a tile + animal at the waterhole<small>Turn ${p.turns + 1} of ${G.turnsPerPlayer}<span class="kbd"> · keys 1–4</span></small></div>`;
+        bar.innerHTML = `<span class="step">1</span><div class="msg">${t('ab.choose')}<small>${t('ab.turnOf', { n: p.turns + 1, total: G.turnsPerPlayer })}<span class="kbd">${t('ab.keys')}</span></small></div>`;
       }
     } else if (G.phase === 'tile') {
       const hand = `<span class="hand">${SV.tileSVG(G.ts.tile)}${G.ts.token ? SV.tokenSVG(G.ts.token) : ''}</span>`;
       if (!ui.pending) {
-        bar.innerHTML = `${hand}<span class="step">2</span><div class="msg">Place your tile — tap a <b>+</b> space<small>It must touch ${G.shared ? 'the shared' : 'your'} reserve</small></div><div class="btns">${restart}</div>`;
+        bar.innerHTML = `${hand}<span class="step">2</span><div class="msg">${t('ab.placeTile')}<small>${t(G.shared ? 'ab.touchShared' : 'ab.touchOwn')}</small></div><div class="btns">${restart}</div>`;
       } else {
         const board = p.board;
         const nb = SV.withTile(board, ui.pending.k, G.ts.tile, ui.pending.rot);
@@ -1051,20 +1052,20 @@
           const a = SV.largestCorridor(board, h).size, b = SV.largestCorridor(nb, h).size;
           return `<span style="color:${HABITATS[h].color}">${HABITATS[h].name}</span> ${a}→<b>${b}</b>`;
         }).join(' · ');
-        const rotBtns = SV.isReserve(G.ts.tile) ? '' : `<button class="icon-btn" id="ab-rl" title="Rotate (Q)">⟲</button><button class="icon-btn" id="ab-rr" title="Rotate (E)">⟳</button>`;
-        bar.innerHTML = `${hand}<span class="step">2</span><div class="msg">${changes}<small>${SV.isReserve(G.ts.tile) ? 'Reserve tile' : 'Tap the tile to rotate'}<span class="kbd"> · Q/E rotate · Enter place</span></small></div>
-          <div class="btns">${rotBtns}<button class="btn small primary" id="ab-place">✓ Place</button><button class="btn small ghost" id="ab-cancel-tile">✕</button></div>`;
+        const rotBtns = SV.isReserve(G.ts.tile) ? '' : `<button class="icon-btn" id="ab-rl" title="${t('ab.rotL')}">⟲</button><button class="icon-btn" id="ab-rr" title="${t('ab.rotR')}">⟳</button>`;
+        bar.innerHTML = `${hand}<span class="step">2</span><div class="msg">${changes}<small>${t(SV.isReserve(G.ts.tile) ? 'ab.reserveTile' : 'ab.tapRotate')}<span class="kbd">${t('ab.rotKeys')}</span></small></div>
+          <div class="btns">${rotBtns}<button class="btn small primary" id="ab-place">${t('ab.place')}</button><button class="btn small ghost" id="ab-cancel-tile">✕</button></div>`;
       }
     } else if (G.phase === 'chase') {
       const pred = p.board[G.ts.settled].token;
-      bar.innerHTML = `<span class="step">!</span><div class="msg">${SV.iconSVG(pred)} Predator’s Chase — ${ui.chaseFrom ? 'tap a glowing tile to send it there' : 'tap a rival animal next to your ' + ANIMALS[pred].name.toLowerCase()}<small>Optional · it stays theirs, but leaves its herd</small></div><div class="btns"><button class="btn small primary" id="ab-skipchase">Skip</button>${restart}</div>`;
+      bar.innerHTML = `<span class="step">!</span><div class="msg">${SV.iconSVG(pred)} ${t('ab.chase')} — ${ui.chaseFrom ? t('ab.chaseTo') : t('ab.chasePick', { pred: ANIMALS[pred].name.toLowerCase() })}<small>${t('ab.chaseSub')}</small></div><div class="btns"><button class="btn small primary" id="ab-skipchase">${t('ab.skip')}</button>${restart}</div>`;
     } else if (G.phase === 'token') {
       const a = G.ts.token;
       const spots = SV.tokenSpots(p.board, a);
       const icon = SV.iconSVG(a);
       bar.innerHTML = spots.length
-        ? `<span class="step">3</span><div class="msg">Place the ${icon} ${ANIMALS[a].name} on a glowing tile<small>Reserve tiles (🛡) give a Ranger badge</small></div><div class="btns"><button class="btn small ghost" id="ab-discard">Release it</button>${restart}</div>`
-        : `<span class="step">3</span><div class="msg">No home for the ${icon} ${ANIMALS[a].name}<small>Release it back to the wild</small></div><div class="btns"><button class="btn small primary" id="ab-discard">Release it</button>${restart}</div>`;
+        ? `<span class="step">3</span><div class="msg">${t('ab.placeAnimal', { icon, animal: ANIMALS[a].name })}<small>${t('ab.reserveBadge')}</small></div><div class="btns"><button class="btn small ghost" id="ab-discard">${t('ab.release')}</button>${restart}</div>`
+        : `<span class="step">3</span><div class="msg">${t('ab.noHome', { icon, animal: ANIMALS[a].name })}<small>${t('ab.releaseWild')}</small></div><div class="btns"><button class="btn small primary" id="ab-discard">${t('ab.release')}</button>${restart}</div>`;
     }
   }
   $('#action-bar').addEventListener('click', (e) => {
@@ -1075,7 +1076,7 @@
     if (!isMyTurn()) return;
     if (id === 'ab-cancel') setMode(null);
     else if (id === 'ab-cull') {
-      if (SV.badgeCull(G, Array.from(ui.cull))) { Sound.play('wipe'); toast(`${shieldSVG()} Ranger badge spent — new animals arrive`); }
+      if (SV.badgeCull(G, Array.from(ui.cull))) { Sound.play('wipe'); toast(t('mk.culled', { shield: shieldSVG() })); }
       ui.mode = null; ui.cull = new Set(); save(); render();
     } else if (id === 'ab-rl') rotate(-1);
     else if (id === 'ab-rr') rotate(1);
@@ -1105,19 +1106,19 @@
   function renderSide() {
     const i = ui.view, p = G.players[i];
     const { s, total, seasons, sights } = liveScore(i);
-    $('#side-sub').textContent = p.name;
+    $('#side-sub').textContent = nameOf(p);
     $('#score-total').innerHTML = `<div><div class="big">${total}</div></div>
-      <div class="parts">Wildlife ${s.animalTotal} · Habitats ${s.habitatTotal}<br>Seasons ${seasons} · Sightings ${sights}<br>Badges ${p.badges}<br><i>+ corridor bonuses at the end</i></div>`;
+      <div class="parts">${t('sd.parts', { w: s.animalTotal, h: s.habitatTotal, s: seasons, v: sights, b: p.badges })}</div>`;
     const prev = ui.prevPts[i] || {};
     const now = {};
-    $('#cards-list').innerHTML = `<h4>Wildlife cards · <span class="hov">hover</span><span class="tap">tap</span> to inspect</h4>` + ANIMAL_KEYS.map((a) => {
+    $('#cards-list').innerHTML = `<h4>${t('sd.cards')}</h4>` + ANIMAL_KEYS.map((a) => {
       const v = G.cards[a], c = CARDS[a][v], pts = s.animals[a].points;
       now[a] = pts;
       const bump = prev[a] != null && prev[a] !== pts ? ' bump' : '';
       return `<div class="wcard" data-a="${a}">${SV.tokenSVG(a)}<div><div class="nm">${c.name}<em>${ANIMALS[a].name} ${v}</em></div><div class="ds">${c.text}</div>
-        <div class="tbl">${c.table.map((t) => `<span>${t[0]} → <b>${t[1]}</b></span>`).join('')}</div></div><div class="pts${bump}">${pts}</div></div>`;
+        <div class="tbl">${c.table.map((r) => `<span>${r[0]} → <b>${r[1]}</b></span>`).join('')}</div></div><div class="pts${bump}">${pts}</div></div>`;
     }).join('');
-    $('#habitats-list').innerHTML = `<h4>Largest corridors · 1 pt per tile${G.shared ? ' you laid' : ''}</h4>` + HAB_KEYS.map((h) => {
+    $('#habitats-list').innerHTML = `<h4>${t(G.shared ? 'sd.corridorsShared' : 'sd.corridors')}</h4>` + HAB_KEYS.map((h) => {
       const size = s.habitats[h].size;
       const of = G.shared ? `<small> /${s.habitats[h].total}</small>` : '';
       now[h] = size;
@@ -1127,7 +1128,7 @@
     ui.prevPts[i] = now;
     // sightings (public race goals)
     const solo = G.players.length === 1;
-    $('#sightings-list').innerHTML = `<h4>Sightings · first to spot ${G.shared ? `it +${SV.SHARED_SIGHT} — then it’s gone` : solo ? `by turn ${SV.SIGHT_REWARD.soloBy}: +${SV.SIGHT_REWARD.soloFast}, later +${SV.SIGHT_REWARD.soloSlow}` : `+${SV.SIGHT_REWARD.first}, later +${SV.SIGHT_REWARD.later}`}</h4>` +
+    $('#sightings-list').innerHTML = `<h4>${G.shared ? t('sd.sightShared', { n: SV.SHARED_SIGHT }) : solo ? t('sd.sightSolo', { by: SV.SIGHT_REWARD.soloBy, fast: SV.SIGHT_REWARD.soloFast, slow: SV.SIGHT_REWARD.soloSlow }) : t('sd.sightMulti', { first: SV.SIGHT_REWARD.first, later: SV.SIGHT_REWARD.later })}</h4>` +
       (G.sightings || []).map((sk) => {
         const S = SV.SIGHTINGS[sk], list = G.claims[sk] || [];
         const mineDone = G.shared ? list.length > 0 : list.some((c) => c.p === i);
@@ -1140,23 +1141,23 @@
           if (bi >= 0) rival = `<span class="rv" style="color:${G.players[bi].color}">${esc(G.players[bi].name)} ${Math.min(bv, S.need)}/${S.need}</span>`;
         }
         return `<div class="sight${mineDone ? ' done' : ''}"><div class="si">${mineDone ? '✓' : binoSVG()}</div><div><div class="nm">${S.name}</div><div class="ds">${S.text}</div>
-          <div class="bar"><i style="width:${(100 * prog / S.need).toFixed(0)}%"></i></div><div class="pg">${mineDone ? (G.shared ? `Spotted by ${esc(G.players[list[0].p].name)}` : 'Spotted!') : `${prog}/${S.need}`} ${rival}</div></div><div class="cls">${dots}</div></div>`;
+          <div class="bar"><i style="width:${(100 * prog / S.need).toFixed(0)}%"></i></div><div class="pg">${mineDone ? (G.shared ? t('sd.spottedBy', { name: esc(nameOf(G.players[list[0].p])) }) : t('sd.spotted')) : `${prog}/${S.need}`} ${rival}</div></div><div class="cls">${dots}</div></div>`;
       }).join('');
     // seasons
     const si = Math.min(3, Math.floor(Math.min(p.turns, G.turnsPerPlayer - 1) / SV.SEASON_LEN));
     const sh = G.seasons[si];
     const left = SV.SEASON_LEN - (p.turns % SV.SEASON_LEN);
     const sv = SV.seasonValue(p.board, sh, own(i)).pts;
-    $('#season-box').innerHTML = `<h4>Season ${si + 1} of 4</h4>
+    $('#season-box').innerHTML = `<h4>${t('sd.season', { n: si + 1 })}</h4>
       <div class="season" data-h="${sh}"><div class="sic">${seasonSVG(sh)}</div><div><div class="nm">${SV.SEASONS[sh].name} · <span style="color:${HABITATS[sh].color}">${HABITATS[sh].name}</span></div>
-      <div class="ds">At season's end score 1 per ${G.shared ? 'animal of yours' : 'animal'} in ${G.shared ? 'the' : 'your'} largest ${HABITATS[sh].name} corridor. ${G.finished || p.turns >= G.turnsPerPlayer ? 'All seasons complete.' : `Ends in <b>${left}</b> turn${left === 1 ? '' : 's'}.`}</div>
-      <div class="track">${G.seasons.map((h, j) => `<span class="${j < si ? 'past' : j === si ? 'now' : ''}" title="${SV.SEASONS[h].name}: ${HABITATS[h].name}${p.seasonPts && p.seasonPts[j] != null ? ' — scored ' + p.seasonPts[j] : ''}"><svg viewBox="0 0 26 26"><rect width="26" height="26" rx="13" fill="url(#hab-${h})"/></svg>${p.seasonPts && p.seasonPts[j] != null ? `<b>${p.seasonPts[j]}</b>` : ''}</span>`).join('')}</div></div>
+      <div class="ds">${t(G.shared ? 'sd.ruleShared' : 'sd.ruleOwn', { hab: HABITATS[sh].name })} ${G.finished || p.turns >= G.turnsPerPlayer ? t('sd.allDone') : tn('sd.ends', left)}</div>
+      <div class="track">${G.seasons.map((h, j) => `<span class="${j < si ? 'past' : j === si ? 'now' : ''}" title="${SV.SEASONS[h].name}: ${HABITATS[h].name}${p.seasonPts && p.seasonPts[j] != null ? t('sd.scored', { n: p.seasonPts[j] }) : ''}"><svg viewBox="0 0 26 26"><rect width="26" height="26" rx="13" fill="url(#hab-${h})"/></svg>${p.seasonPts && p.seasonPts[j] != null ? `<b>${p.seasonPts[j]}</b>` : ''}</span>`).join('')}</div></div>
       <div class="pts">${sv}</div></div>`;
     // facts rotate per turn
     const pool = ANIMAL_KEYS.map((a) => ['🐾 ' + ANIMALS[a].name, ANIMALS[a].fact]).concat(HAB_KEYS.map((h) => ['🌿 ' + HABITATS[h].name, HABITATS[h].fact]));
-    const turnNo = G.players.reduce((t, x) => t + x.turns, 0);
+    const turnNo = G.players.reduce((n, x) => n + x.turns, 0);
     const f = pool[(turnNo + G.seed) % pool.length];
-    $('#fact').innerHTML = `<b>Field note · ${f[0]}</b>${f[1]}`;
+    $('#fact').innerHTML = `<b>${t('sd.fieldNote', { title: f[0] })}</b>${f[1]}`;
   }
   const sideEl = $('#side-panel');
   sideEl.addEventListener('mouseover', (e) => {
@@ -1182,64 +1183,32 @@
     const dual = { habitats: ['savanna', 'wetland'], animals: ['lion', 'buffalo'], rot: 0 };
     const res = { habitats: ['fynbos'], animals: ['rhino'], rot: 0 };
     const cardRows = ANIMAL_KEYS.map((a) => `<li><b>${SV.iconSVG(a)} ${ANIMALS[a].name}</b> — ${['A', 'B', 'C'].map((v) => `<i>${v}: ${CARDS[a][v].name}</i> — ${CARDS[a][v].text}`).join(' ')}</li>`).join('');
-    modal(`<h2>How to play Bushveld</h2>
-      <p>You are a ranger building a private game reserve. Over <b>20 turns</b> you add landscape tiles and settle animals on them. Score points for the wildlife patterns on the five <b>Wildlife cards</b> and for your biggest connected <b>habitat corridors</b>.</p>
-      <div class="hab-chips">${HAB_KEYS.map((h) => `<span class="hab-chip"><i style="background:${HABITATS[h].color}"></i>${HABITATS[h].name}</span>`).join('')}</div>
-      <h3>Your turn</h3>
-      <ol>
-        <li><b>Draft.</b> Take one tile + animal pair from the Waterhole.</li>
-        <li><b>Place the tile</b> next to your reserve. Rotate it so habitats line up — matching edges glow green.</li>
-        <li><b>Place the animal</b> on any empty tile showing that animal's icon — or release it back into the bag.</li>
-      </ol>
-      <div class="rules-tiles">
-        <figure>${SV.tileSVG(dual)}<figcaption>Dual tile: two habitats, a choice of animals</figcaption></figure>
-        <figure>${SV.tileSVG(res)}<figcaption>Reserve tile (🛡): one habitat, one animal</figcaption></figure>
-        <figure>${SV.tileSVG(Object.assign({}, res, { token: 'rhino' }))}<figcaption>Settling a Reserve earns a Ranger badge</figcaption></figure>
-      </div>
-      <h3>Crowding at the waterhole</h3>
-      <p>If all four animals on offer match, they are replaced automatically. If three match, you may replace those three for free once at the start of your turn.</p>
-      <h3>Ranger badges</h3>
-      <p>Earn one each time you place an animal on a Reserve tile. Spend one to <b>take any tile with any animal</b>, to <b>replace any number of animals</b> at the waterhole, or to <b>move one of your animals</b> to another tile that accepts it. Unspent badges are worth 1 point each.</p>
-      <h3>Seasons</h3>
-      <p>The safari runs through four seasons of 5 turns — Summer Rains, Autumn Migration, Dry Winter and Spring Bloom. Each favours one habitat (shown in the Field Guide). When a season ends, you score <b>1 point per animal standing in your largest corridor of that habitat</b>. Plan ahead: the next season's habitat is visible on the season track.</p>
-      <h3>Sightings</h3>
-      <p>Three public goals are drawn each game. The first ranger to achieve one scores +${SV.SIGHT_REWARD.first} (everyone who gets it that same round too); later rangers score +${SV.SIGHT_REWARD.later}. Solo: +${SV.SIGHT_REWARD.soloFast} by turn ${SV.SIGHT_REWARD.soloBy}, +${SV.SIGHT_REWARD.soloSlow} after. Point previews show a binocular bonus when a placement would complete one.</p>
-      <h3>Scoring</h3>
-      <ul>
-        <li><b>Wildlife cards</b> — each species scores by its card (A or B, chosen at setup). Hover a card during play to see exactly which animals are scoring.</li>
-        <li><b>Habitat corridors</b> — for each habitat, your single largest group of connected tiles scores 1 point per tile. Tiles connect when the touching edges share a habitat.</li>
-        <li><b>Corridor bonus</b> — with 2 players, the largest corridor of each habitat earns +3 (tie +2 each). With 3–4 players: +4 for largest, +2 for second (tie for largest: +3 each). Solo: +2 for every corridor of 6+ tiles.</li>
-        <li><b>Seasons &amp; Sightings</b> — as above.</li>
-        <li><b>Ranger badges</b> — 1 point each.</li>
-      </ul>
-      <h3>Shared reserve mode (2–4 rangers)</h3>
-      <p>Everyone builds <b>one reserve together</b>. Tiles carry a small flag and animals a coloured collar showing who placed them.</p>
-      <ul>
-        <li><b>Open range</b> — lay your tile anywhere touching the reserve, and settle your animal on any empty tile that shows it, even one a rival laid.</li>
-        <li><b>Shared herds</b> — wildlife cards look at <i>all</i> animals. Each scoring group pays its <b>herd leader</b> (most animals in it, ties all lead) in full; everyone else with an animal in it scores half, rounded down. Single-animal patterns pay the animal’s owner, but count every neighbour. <i>Sanctuary</i> counts your own lone rhinos; <i>Matriarch Herd</i> scores the largest herd you have an elephant in.</li>
-        <li><b>Corridors</b> — each habitat’s largest corridor pays 1 point per tile you laid in it, and the corridor bonus goes to whoever laid the most tiles in it.</li>
-        <li><b>Predator’s Chase</b> — when you settle a lion or leopard you may chase one rival animal next to it (not a lion or leopard) to an empty tile within 2 spaces that accepts it. It stays theirs, but it leaves its herd.</li>
-        <li><b>Ranger Move</b> — a badge can move <i>any</i> animal, yours or a rival’s.</li>
-        <li><b>Seasons</b> — you score 1 per animal of yours in the season’s largest corridor. <b>Sightings</b> pay +${SV.SHARED_SIGHT} to the first ranger to complete them, then close.</li>
-      </ul>
-      <h3>The wildlife cards</h3>
-      <ul>${cardRows}</ul>
-      <h3>Solo ranks</h3>
-      <p>${SV.SOLO_RANKS.map((r) => `${r[1]} (${r[0]}+)`).join(' · ')}</p>
-      <div class="row"><button class="btn primary" data-act="close">Got it</button></div>`);
+    const chips = `<div class="hab-chips">${HAB_KEYS.map((h) => `<span class="hab-chip"><i style="background:${HABITATS[h].color}"></i>${HABITATS[h].name}</span>`).join('')}</div>`;
+    const figures = `<div class="rules-tiles">
+        <figure>${SV.tileSVG(dual)}<figcaption>${t('ru.fig1')}</figcaption></figure>
+        <figure>${SV.tileSVG(res)}<figcaption>${t('ru.fig2')}</figcaption></figure>
+        <figure>${SV.tileSVG(Object.assign({}, res, { token: 'rhino' }))}<figcaption>${t('ru.fig3')}</figcaption></figure>
+      </div>`;
+    const R = SV.SIGHT_REWARD;
+    modal(t('ru.body', {
+      chips, figures, cards: cardRows, first: R.first, later: R.later, soloFast: R.soloFast, soloBy: R.soloBy, soloSlow: R.soloSlow,
+      shared: SV.SHARED_SIGHT, sanctuary: CARDS.rhino.A.name, matriarch: CARDS.elephant.B.name,
+      ranks: SV.SOLO_RANKS.map((r) => `${r[1]} (${r[0]}+)`).join(' · '),
+    }));
   }
   function showMenu() {
-    modal(`<h2>Camp</h2><p>Your game is saved automatically after every turn.</p>
+    modal(`<h2>${t('mn.camp')}</h2><p>${t('mn.saved')}</p>
       <div class="menu-list">
-        <button class="btn primary" data-act="close">Back to the bush</button>
-        <button class="btn" id="m-rules">How to play</button>
-        <label class="check"><input type="checkbox" id="m-hints" ${ui.opts.hints ? 'checked' : ''}> Show point previews when placing animals</label>
-        <label class="check"><input type="checkbox" id="m-fast" ${ui.opts.fast ? 'checked' : ''}> Fast bots</label>
-        <label class="check"><input type="checkbox" id="m-watch" ${ui.opts.watch ? 'checked' : ''}> Watch bots play on their own boards</label>
-        <label class="check"><input type="checkbox" id="m-sound" ${Sound.enabled ? 'checked' : ''}> Sound &amp; ambience</label>
-        <button class="btn ghost" id="m-coach">Replay the tutorial tips</button>
-        <button class="btn" id="m-new">New safari</button>
-        <button class="btn ghost" id="m-home">Save &amp; return to title</button>
+        <button class="btn primary" data-act="close">${t('mn.back')}</button>
+        <button class="btn" id="m-rules">${t('mn.rules')}</button>
+        <div class="menu-lang"><span>${t('lang.label')}</span><div class="seg">${Object.keys(L.LANGS).map((k) => `<button data-lang="${k}" class="${k === L.lang ? 'on' : ''}">${L.LANGS[k]}</button>`).join('')}</div></div>
+        <label class="check"><input type="checkbox" id="m-hints" ${ui.opts.hints ? 'checked' : ''}> ${t('mn.hints')}</label>
+        <label class="check"><input type="checkbox" id="m-fast" ${ui.opts.fast ? 'checked' : ''}> ${t('mn.fast')}</label>
+        <label class="check"><input type="checkbox" id="m-watch" ${ui.opts.watch ? 'checked' : ''}> ${t('mn.watch')}</label>
+        <label class="check"><input type="checkbox" id="m-sound" ${Sound.enabled ? 'checked' : ''}> ${t('mn.sound')}</label>
+        <button class="btn ghost" id="m-coach">${t('mn.coach')}</button>
+        <button class="btn" id="m-new">${t('mn.new')}</button>
+        <button class="btn ghost" id="m-home">${t('mn.home')}</button>
       </div>`);
   }
   $('#modal-card').addEventListener('change', (e) => {
@@ -1279,7 +1248,10 @@
 
   const RES_A = ['Marula', 'Leadwood', 'Tamboti', 'Baobab', 'Fever Tree', 'Kiepersol', 'Umhlaba', 'Sabie', 'Kudu', 'Klipspringer', 'Ndlovu', 'Ingwe', 'Ubuntu', 'Thorn', 'Sunbird'];
   const RES_B = ['Creek', 'Ridge', 'Pan', 'Kloof', 'Drift', 'Vlei', 'Koppie', 'Hollow', 'Plains', 'Springs'];
-  function reserveName(seed, i) { return `${RES_A[(seed + i * 7) % RES_A.length]} ${RES_B[Math.floor(seed / 7 + i * 3) % RES_B.length]} Reserve`; }
+  function reserveName(seed, i) {
+    const B = L.lang === 'nl' ? L.NL.reserveB : RES_B;
+    return t('rs.reserveName', { a: RES_A[(seed + i * 7) % RES_A.length], b: B[Math.floor(seed / 7 + i * 3) % B.length] });
+  }
 
   function countUp(el, to, ms) {
     const t0 = performance.now();
@@ -1305,40 +1277,40 @@
         const prevBest = store.get(BEST_KEY, null);
         if (first && (!prevBest || best > prevBest.score)) { store.set(BEST_KEY, { score: best, title: rank.title }); ui.newBest = true; }
         return `<div class="results-head"><div class="permit">
-            <div class="pm-top">Conservation Permit · Bushveld Parks Board</div>
+            <div class="pm-top">${t('rs.permit')}</div>
             <div class="pm-name">${reserveName(G.seed, 0)}</div>
-            <div class="pm-score"><span class="count" data-to="${best}">0</span><small>points</small></div>
+            <div class="pm-score"><span class="count" data-to="${best}">0</span><small>${t('rs.points')}</small></div>
             <div class="stamp">${rank.title}</div>
           </div>
-          <p>${rank.blurb}${ui.newBest ? ' <b>New personal best!</b>' : ''}${rank.next ? ` <br><small>${rank.next[0] - best} more for <b>${rank.next[1]}</b>.</small>` : ''}</p>
+          <p>${rank.blurb}${ui.newBest ? t('rs.newBest') : ''}${rank.next ? ` <br><small>${t('rs.more', { n: rank.next[0] - best, title: rank.next[1] })}</small>` : ''}</p>
           <div class="rank-ladder">${SV.SOLO_RANKS.map((r, i) => `<span class="${i <= rank.index ? 'got' : ''}">${r[1]} <i>${r[0]}+</i></span>`).join('')}</div></div>`;
       }
-      const names = winTie.map((i) => esc(G.players[i].name)).join(' & ');
+      const names = winTie.map((i) => esc(nameOf(G.players[i]))).join(' & ');
       const humanWon = winTie.some((i) => G.players[i].type === 'human');
       return `<div class="results-head"><div class="permit win">
-          <div class="pm-top">Champion of the safari</div>
+          <div class="pm-top">${t('rs.champion')}</div>
           <div class="pm-name">${names}</div>
-          <div class="pm-score"><span class="count" data-to="${best}">0</span><small>points</small></div>
-          <div class="stamp">${humanWon ? 'Head Ranger' : 'Gone bush!'}</div>
+          <div class="pm-score"><span class="count" data-to="${best}">0</span><small>${t('rs.points')}</small></div>
+          <div class="stamp">${t(humanWon ? 'rs.headRanger' : 'rs.goneBush')}</div>
         </div>
-        <p>${winners.length > 1 && winTie.length === 1 ? 'Tied on points — won on Ranger badges.' : G.shared ? `${esc(reserveName(G.seed, 0))} thrives — and ${names} led the herds.` : `${esc(reserveName(G.seed, winTie[0]))} is the finest reserve in the land.`}</p></div>`;
+        <p>${winners.length > 1 && winTie.length === 1 ? t('rs.tied') : G.shared ? t('rs.sharedWin', { reserve: esc(reserveName(G.seed, 0)), names }) : t('rs.win', { reserve: esc(reserveName(G.seed, winTie[0])) })}</p></div>`;
     })();
     const col = (fn, cls) => fs.map((f, i) => `<td class="${cls ? cls(f, i) : ''}">${fn(f, i)}</td>`).join('');
     const maxOf = (fn) => Math.max(...fs.map(fn));
     const winCls = (fn) => (f) => (n > 1 && fn(f) === maxOf(fn) && fn(f) > 0 ? 'win' : '');
     let rows = '';
     ANIMAL_KEYS.forEach((a) => { const fn = (f) => f.animals[a].points; rows += `<tr><td>${SV.iconSVG(a)} ${CARDS[a][G.cards[a]].name}</td>${col(fn, winCls(fn))}</tr>`; });
-    rows += `<tr class="sub"><td>Wildlife</td>${col((f) => f.animalTotal)}</tr>`;
+    rows += `<tr class="sub"><td>${t('rs.wildlife')}</td>${col((f) => f.animalTotal)}</tr>`;
     HAB_KEYS.forEach((h) => { const fn = (f) => f.habitats[h].size; rows += `<tr><td><svg class="ic" viewBox="0 0 26 26"><rect width="26" height="26" rx="6" fill="url(#hab-${h})"/></svg> ${HABITATS[h].name}</td>${col((f) => fn(f) + (f.bonuses[h] ? ` <small style="color:var(--good)">+${f.bonuses[h]}</small>` : ''), winCls(fn))}</tr>`; });
-    rows += `<tr class="sub"><td>Habitats + bonus</td>${col((f) => f.habitatTotal + f.bonusTotal)}</tr>`;
-    rows += `<tr><td>${binoSVG()} Sightings</td>${col((f) => f.sightTotal || '–', winCls((f) => f.sightTotal))}</tr>`;
-    rows += `<tr><td>Seasons</td>${col((f) => f.seasonTotal, winCls((f) => f.seasonTotal))}</tr>`;
-    rows += `<tr><td>${shieldSVG('ic')} Ranger badges</td>${col((f) => f.badges)}</tr>`;
-    rows += `<tr class="sum"><td>Total</td>${col((f) => f.grand)}</tr>`;
+    rows += `<tr class="sub"><td>${t('rs.habitats')}</td>${col((f) => f.habitatTotal + f.bonusTotal)}</tr>`;
+    rows += `<tr><td>${binoSVG()} ${t('rs.sightings')}</td>${col((f) => f.sightTotal || '–', winCls((f) => f.sightTotal))}</tr>`;
+    rows += `<tr><td>${t('rs.seasons')}</td>${col((f) => f.seasonTotal, winCls((f) => f.seasonTotal))}</tr>`;
+    rows += `<tr><td>${shieldSVG('ic')} ${t('rs.badges')}</td>${col((f) => f.badges)}</tr>`;
+    rows += `<tr class="sum"><td>${t('rs.total')}</td>${col((f) => f.grand)}</tr>`;
     $('#modal').dataset.locked = '1';
     modal(`${head}
-      <div class="table-wrap"><table class="results"><thead><tr><th></th>${G.players.map((p) => `<th style="color:${p.color}">${esc(p.name)}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
-      <div class="row"><button class="btn ghost" id="r-close">View reserves</button><button class="btn" id="r-new">New setup</button><button class="btn primary" id="r-again">Play again</button></div>`);
+      <div class="table-wrap"><table class="results"><thead><tr><th></th>${G.players.map((p) => `<th style="color:${p.color}">${esc(nameOf(p))}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="row"><button class="btn ghost" id="r-close">${t('rs.view')}</button><button class="btn" id="r-new">${t('rs.newSetup')}</button><button class="btn primary" id="r-again">${t('rs.again')}</button></div>`);
     $$('table.results tbody tr').forEach((tr, i) => { tr.classList.add('reveal'); tr.style.animationDelay = 0.4 + i * 0.08 + 's'; });
     $$('.count').forEach((el) => countUp(el, +el.dataset.to, first ? 1800 : 1));
     if (first) {
@@ -1355,19 +1327,19 @@
   const saveCoach = () => store.set(COACH_KEY, ui.coach.step >= COACH.length ? true : ui.coach.step);
   const COACH = [
     { when: () => G.phase === 'choose' && !ui.mode, target: '#market', side: 'right',
-      text: '<b>1 · Draft.</b> Each turn take one landscape tile <i>and</i> the animal beside it from the Waterhole. Tap a pair.' },
+      text: 'co.0' },
     { when: () => G.phase === 'tile' && !ui.pending, target: '#board-wrap', side: 'center',
-      text: '<b>2 · Explore.</b> Tap a <b>+</b> space to lay your tile beside your reserve.' },
+      text: 'co.1' },
     { when: () => G.phase === 'tile' && ui.pending, target: '#action-bar', side: 'top',
-      text: '<b>Rotate to connect.</b> Green edges join habitats into corridors — your biggest corridor of each habitat scores 1 per tile. Tap the tile to spin it, then <b>Place</b>.' },
+      text: 'co.2' },
     { when: () => G.phase === 'token', target: '#action-bar', side: 'top',
-      text: '<b>3 · Settle.</b> Glowing tiles can take this animal; the bubbles preview the points. 🛡 Reserve tiles also give a Ranger badge.' },
+      text: 'co.3' },
     { when: () => G.phase === 'choose', target: '#cards-list', side: 'left', mobileTarget: '#side-toggle',
-      text: '<b>Score patterns.</b> Each species scores by its card. Hover or tap a card to see exactly which animals score. Race for the <b>Sightings</b> too!' },
+      text: 'co.4' },
     { when: () => G.phase === 'choose', target: '#season-chip', side: 'below',
-      text: '<b>Seasons.</b> Every 5 turns a season ends and you score 1 point per animal in your largest corridor of its habitat. The dashed outline on your board shows that corridor; previews show the season gain.' },
+      text: 'co.5' },
     { when: () => G.phase === 'choose', target: '.ranger', side: 'right',
-      text: '<b>Ranger badges</b> buy flexibility: take any tile with any animal, refresh the Waterhole, or move an animal. Have a great safari!' },
+      text: 'co.6' },
   ];
   function coachTick() {
     const el = $('#coach');
@@ -1379,7 +1351,7 @@
     const tgt = $(narrow && st.mobileTarget ? st.mobileTarget : st.target);
     if (!tgt) { el.hidden = true; return; }
     tgt.classList.add('coach-target');
-    el.innerHTML = `<div>${st.text}</div><div class="cb"><button class="btn small ghost" id="coach-skip">Skip tips</button><button class="btn small primary" id="coach-ok">${ui.coach.step === COACH.length - 1 ? 'Done' : 'Got it'}</button></div>`;
+    el.innerHTML = `<div>${t(st.text)}</div><div class="cb"><button class="btn small ghost" id="coach-skip">${t('co.skip')}</button><button class="btn small primary" id="coach-ok">${t(ui.coach.step === COACH.length - 1 ? 'co.done' : 'co.ok')}</button></div>`;
     el.hidden = false;
     const r = tgt.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight;
     const cw = Math.min(320, W - 24);
@@ -1421,9 +1393,24 @@
   window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if (G && $('#screen-game').classList.contains('active')) { fit(); renderBoard(); } }, 120); });
 
   refreshTitle();
-  $('#btn-pick').innerHTML = ICON_BTN.pick + ' Any pair';
-  $('#btn-cull').innerHTML = ICON_BTN.cull + ' Refresh';
-  $('#btn-move').innerHTML = ICON_BTN.move + ' Move';
+  function rangerLabels() {
+    $('#btn-pick').innerHTML = ICON_BTN.pick + ' ' + t('btn.anyPair');
+    $('#btn-cull').innerHTML = ICON_BTN.cull + ' ' + t('btn.refresh');
+    $('#btn-move').innerHTML = ICON_BTN.move + ' ' + t('btn.move');
+  }
+  rangerLabels();
+  /** Switch language and redraw whatever is on screen. */
+  function setLang(l) {
+    if (l === L.lang) return;
+    L.set(l);
+    rangerLabels();
+    refreshTitle();
+    if (ui.setup && $('#screen-setup').classList.contains('active')) renderSetup();
+    if (G && $('#screen-game').classList.contains('active')) { render(); coachTick(); }
+    if (!$('#modal').hidden && $('#modal-card .menu-list')) showMenu();
+    Sound.play('select');
+  }
+  document.addEventListener('click', (e) => { const b = e.target.closest('[data-lang]'); if (b) setLang(b.dataset.lang); });
   syncSideToggle();
   document.addEventListener('visibilitychange', () => Sound.ambience(!document.hidden && $('#screen-game').classList.contains('active')));
   if (window.matchMedia && window.matchMedia('(hover: none)').matches) document.body.classList.add('touch');
