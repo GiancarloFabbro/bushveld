@@ -132,7 +132,10 @@
   <script src="js/ui.js"></script>
   <script>
     if ('serviceWorker' in navigator && location.protocol.startsWith('http') && !/^(localhost|127\.)/.test(location.hostname)) {
-      addEventListener('load', () => navigator.serviceWorker.register('sw.js').catch(() => {}));
+      const hadSW = !!navigator.serviceWorker.controller;
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener('controllerchange', () => { if (hadSW && !reloaded) { reloaded = true; location.reload(); } });
+      addEventListener('load', () => navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => r.update()).catch(() => {}));
     }
   </script>
 </body>
